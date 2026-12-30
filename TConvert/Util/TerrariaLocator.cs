@@ -24,6 +24,7 @@ namespace TConvert.Util {
 
 		/**<summary>Start looking for the Terraria Content folder.</summary>*/
 		static TerrariaLocator() {
+			TerraLauncherConfigPath = FindConfigPath();
 			TerrariaContentDirectory = FindTerrariaContentDirectory();
 		}
 
@@ -59,7 +60,7 @@ namespace TConvert.Util {
 				}
 				catch { }
 				// Set the current directory back
-				Directory.SetCurrentDirectory(oldCurrentDirectory);
+				try { Directory.SetCurrentDirectory(oldCurrentDirectory); } catch { }
 			}
 			return arguments;
 		}
@@ -71,8 +72,6 @@ namespace TConvert.Util {
 				if (!string.IsNullOrWhiteSpace(result))
 					return result;
 			}
-
-			nodeList = folderNode.SelectNodes("Game");
 
 			foreach (XmlNode node in folderNode) {
 				string result = null;
@@ -90,14 +89,6 @@ namespace TConvert.Util {
 				if (!string.IsNullOrWhiteSpace(result))
 					return result;
 			}
-			foreach (XmlNode node in nodeList) {
-				XmlNode exeNode = node.SelectSingleNode("ExePath");
-				if (exeNode != null && Path.GetFullPath(exeNode.InnerText).ToLower() == exePath) {
-					XmlNode saveNode = node.SelectSingleNode("SaveDirectory");
-					if (saveNode != null && !string.IsNullOrWhiteSpace(saveNode.InnerText))
-						return saveNode.InnerText;
-				}
-			}
 			return null;
 		}
 
@@ -107,29 +98,52 @@ namespace TConvert.Util {
 
 		/**<summary>Starts looking for the Terra Launcher config path.</summary>*/
 		private static string FindConfigPath() {
-			return Registry.GetValue("HKEY_CURRENT_USER\\Software\\TriggersToolsGames\\TerraLauncher", "ConfigPath", null) as string;
+			if (!OperatingSystem.IsWindows())
+				return null;
+			try {
+				return Registry.GetValue("HKEY_CURRENT_USER\\Software\\TriggersToolsGames\\TerraLauncher", "ConfigPath", null) as string;
+			}
+			catch {
+				return null;
+			}
 		}
 		/**<summary>Starts looking for the Terraria Content folder.</summary>*/
 		private static string FindTerrariaContentDirectory() {
-			try {
-				// Check the windows registry for steam installation path
-				string steamPath = Registry.GetValue("HKEY_CURRENT_USER\\Software\\Valve\\Steam", "SteamPath", null) as string;
-				string result = SeekDirectory(steamPath);
-				if (result != null) {
-					return result;
+			if (OperatingSystem.IsWindows()) {
+				try {
+					// Check the windows registry for steam installation path
+					string steamPath = Registry.GetValue("HKEY_CURRENT_USER\\Software\\Valve\\Steam", "SteamPath", null) as string;
+					string result = SeekDirectory(steamPath);
+					if (result != null) {
+						return result;
+					}
+				}
+				catch { }
+			}
+			else {
+				// Common Steam locations on Linux/macOS
+				string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+				string[] steamCandidates = {
+					Path.Combine(home, ".steam", "steam"),
+					Path.Combine(home, ".local", "share", "Steam"),
+					Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+					Path.Combine(home, "Library", "Application Support", "Steam"),
+				};
+				foreach (string steamPath in steamCandidates) {
+					string result = SeekDirectory(steamPath);
+					if (result != null)
+						return result;
 				}
 			}
-			catch { }
 			try {
 				// Try to find relevant environment variables
 				foreach (KeyValuePair<string, string> envVar in Environment.GetEnvironmentVariables()) {
 					string result = null;
-					if (envVar.Key.ToLower().Contains("terraria") ||
-							envVar.Key.ToLower().Contains("tapi")) {
+					string key = envVar.Key.ToLower();
+					if (key.Contains("terraria") || key.Contains("tapi") || key.Contains("steam")) {
 						result = SeekDirectory(envVar.Value);
-					}
-					else if (envVar.Key.ToLower().Contains("steam")) {
-						result = SeekDirectory(envVar.Value);
+						if (result == null)
+							result = SeekContentDirectory(envVar.Value);
 					}
 					if (result != null) {
 						return result;
@@ -147,16 +161,35 @@ namespace TConvert.Util {
 			if (steamDirectory == null || !Directory.Exists(steamDirectory)) {
 				return null;
 			}
-			
-			string path = Path.Combine(steamDirectory, "SteamApps", "Common", "Terraria", "Content");
-			if (Directory.Exists(path)) {
-				path = GetProperDirectoryCapitalization(new DirectoryInfo(path));
-				if (path.Length >= 2 && path[1] == ':') {
-					path = char.ToUpper(path[0]) + path.Substring(1);
+			string[] relativePaths = {
+				Path.Combine("steamapps", "common", "Terraria", "Content"),
+				Path.Combine("SteamApps", "Common", "Terraria", "Content"),
+			};
+			foreach (string relativePath in relativePaths) {
+				string path = Path.Combine(steamDirectory, relativePath);
+				if (Directory.Exists(path)) {
+					try {
+						path = GetProperDirectoryCapitalization(new DirectoryInfo(path));
+					}
+					catch { }
+					if (path.Length >= 2 && path[1] == ':') {
+						path = char.ToUpper(path[0]) + path.Substring(1);
+					}
 					return path;
 				}
 			}
 			return null;
+		}
+		/**<summary>Checks whether a path is directly a Terraria Content directory or a Terraria folder.</summary>*/
+		private static string SeekContentDirectory(string candidate) {
+			if (string.IsNullOrEmpty(candidate) || !Directory.Exists(candidate))
+				return null;
+			string direct = Path.Combine(candidate, "Content");
+			if (Directory.Exists(direct) && File.Exists(Path.Combine(candidate, "Terraria.exe")))
+				return direct;
+			if (File.Exists(Path.Combine(candidate, "Images", "Tiles_0.xnb")))
+				return candidate;
+			return SeekDirectory(candidate);
 		}
 
 		#endregion
@@ -170,13 +203,6 @@ namespace TConvert.Util {
 				return dirInfo.Name;
 			return Path.Combine(GetProperDirectoryCapitalization(parentDirInfo),
 								parentDirInfo.GetDirectories(dirInfo.Name)[0].Name);
-		}
-		/**<summary>Recursively gets the proper capitalization of a path so it looks nice.</summary>*/
-		private static string GetProperFilePathCapitalization(string filename) {
-			FileInfo fileInfo = new FileInfo(filename);
-			DirectoryInfo dirInfo = fileInfo.Directory;
-			return Path.Combine(GetProperDirectoryCapitalization(dirInfo),
-								dirInfo.GetFiles(fileInfo.Name)[0].Name);
 		}
 
 		#endregion

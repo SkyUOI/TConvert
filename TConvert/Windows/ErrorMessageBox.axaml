@@ -1,0 +1,29 @@
+<Window x:Class="TConvert.Windows.ErrorMessageBox"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        CanResize="False" WindowStartupLocation="CenterScreen" Title="Unhandled Exception" Icon="/Resources/Icons/ErrorIcon.png"
+        SizeToContent="WidthAndHeight" Background="#FFF0F0F0">
+
+    <Grid x:Name="clientArea" Width="504" Height="230">
+        <Label Margin="18,15,18,0" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="0">
+            <TextBlock TextWrapping="Wrap" Text="Unhandled Exception in TConvert!" HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="#FF952727" FontWeight="Bold"/>
+        </Label>
+        <Button Content="Github Page" HorizontalAlignment="Right" Margin="0,8,18,0" VerticalAlignment="Top" Padding="2" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC" Click="OnRequestNavigate"/>
+
+        <Border Margin="18,43,18,54" BorderThickness="1" BorderBrush="#FF828790">
+            <ScrollViewer x:Name="scrollViewer" Background="#FFFBFBFB" Padding="4,1" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Auto">
+                <TextBlock x:Name="textBlockMessage" Text="Exception:" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            </ScrollViewer>
+        </Border>
+
+        <Border Background="#FFF0F0F0" Height="49" Margin="0" VerticalAlignment="Bottom"/>
+        <Separator Background="#FFDFDFDF" Margin="0,0,0,48" VerticalAlignment="Bottom"/>
+
+        <Button x:Name="buttonException" Content="See Full Exception" HorizontalAlignment="Left" Margin="18,0,0,12" VerticalAlignment="Bottom" Width="128" Click="OnSeeFullException"/>
+        <Button x:Name="buttonCopy" Content="Copy to Clipboard" HorizontalAlignment="Left" Margin="151,0,0,12" VerticalAlignment="Bottom" Width="128" Click="OnCopyToClipboard"/>
+        <StackPanel Margin="0,0,18,12" VerticalAlignment="Bottom" HorizontalAlignment="Right" Orientation="Horizontal">
+            <Button x:Name="buttonContinue" Content="Continue" HorizontalAlignment="Right" Margin="0" VerticalAlignment="Bottom" Width="80" Click="OnContinue"/>
+            <Button x:Name="buttonExit" Content="Exit" HorizontalAlignment="Right" Margin="5,0,0,0" VerticalAlignment="Bottom" Width="80" Click="OnExit"/>
+        </StackPanel>
+    </Grid>
+</Window>

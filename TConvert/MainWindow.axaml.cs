@@ -1,26 +1,22 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
-using Microsoft.Win32;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using TConvert.Convert;
 using TConvert.Extract;
 using TConvert.Util;
 using TConvert.Windows;
 using Path = System.IO.Path;
+
+#pragma warning disable CS0618 // Avalonia drag data API
 
 namespace TConvert {
 	/**<summary>The main TConvert window.</summary>*/
@@ -46,33 +42,9 @@ namespace TConvert {
 			lastFolderPath = "";
 			lastFilePath = "";
 
-			// Disable drag/drop text in textboxes so you can scroll their contents easily
-			DataObject.AddCopyingHandler(textBoxTerrariaContent, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxExtractInput, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxExtractOutput, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxConvertInput, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxConvertOutput, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxContent, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxBackup, OnTextBoxCancelDrag);
-			DataObject.AddCopyingHandler(textBoxScript, OnTextBoxCancelDrag);
-
-			// Remove quotes from "Copy Path" command on paste
-			DataObject.AddPastingHandler(textBoxTerrariaContent, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxExtractInput, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxExtractOutput, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxConvertInput, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxConvertOutput, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxContent, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxBackup, OnTextBoxQuotesPaste);
-			DataObject.AddPastingHandler(textBoxScript, OnTextBoxQuotesPaste);
-
-			labelDrop.Visibility = Visibility.Hidden;
+			labelDrop.IsVisible = false;
 
 			LoadConfig();
-		}
-
-		private void OnTextBoxCancelDrag(object sender, DataObjectPastingEventArgs e) {
-			throw new NotImplementedException();
 		}
 
 		#endregion
@@ -149,71 +121,51 @@ namespace TConvert {
 			menuItemAutoCloseProgress.IsChecked = Config.AutoCloseProgress;
 			menuItemAutoCloseDropProgress.IsChecked = Config.AutoCloseDropProgress;
 			menuItemAutoCloseCmdProgress.IsChecked = Config.AutoCloseCmdProgress;
+			loaded = true;
 		}
-		
+
 		#endregion
 		//============ EVENTS ============
 		#region Events
 		//--------------------------------
 		#region General
 
-		private void OnWindowLoaded(object sender, RoutedEventArgs e) {
+		private void OnWindowLoaded(object sender, EventArgs e) {
 			loaded = true;
 		}
-		private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e) {
+		private void OnWindowClosing(object sender, WindowClosingEventArgs e) {
 			try {
 				Config.Save();
 			}
 			catch { }
 		}
-		private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e) {
+		private void OnPreviewMouseDown(object sender, PointerPressedEventArgs e) {
 			// Make text boxes lose focus on click away
-			FocusManager.SetFocusedElement(this, this);
-		}
-		private void OnTextBoxCancelDrag(object sender, DataObjectCopyingEventArgs e) {
-			if (e.IsDragDrop)
-				e.CancelCommand();
-		}
-		private void OnTextBoxQuotesPaste(object sender, DataObjectPastingEventArgs e) {
-			var isText = e.SourceDataObject.GetDataPresent(DataFormats.UnicodeText, true);
-			if (!isText) return;
-
-			var text = e.SourceDataObject.GetData(DataFormats.UnicodeText) as string;
-			if (text.StartsWith("\"") || text.EndsWith("\"")) {
-				text = text.Trim('"');
-				Clipboard.SetText(text);
-			}
+			TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
 		}
 		private void OnTabChanged(object sender, SelectionChangedEventArgs e) {
 			if (!loaded)
 				return;
 			Config.CurrentTab = (Tabs)tabControl.SelectedIndex;
 		}
-		private void OnBrowseTerraria(object sender, RoutedEventArgs e) {
-			System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog();
-			dialog.ShowNewFolderButton = false;
-			dialog.Description = "Choose Terraria Content folder";
-			dialog.SelectedPath = Helpers.FixPathSafe(Config.TerrariaContentDirectory);
-			if (dialog.SelectedPath == string.Empty)
-				dialog.SelectedPath = lastFolderPath;
-			var result = FolderBrowserLauncher.ShowFolderBrowser(dialog);
-			if (result == System.Windows.Forms.DialogResult.OK) {
-				Config.TerrariaContentDirectory = dialog.SelectedPath;
-				textBoxTerrariaContent.Text = dialog.SelectedPath;
+		private async void OnBrowseTerraria(object sender, RoutedEventArgs e) {
+			string path = await PickFolderAsync("Choose Terraria Content folder", Config.TerrariaContentDirectory);
+			if (path != null) {
+				Config.TerrariaContentDirectory = path;
+				textBoxTerrariaContent.Text = path;
 			}
-			lastFolderPath = dialog.SelectedPath;
 		}
 		private void OnTerrariaContentChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.TerrariaContentDirectory = textBoxTerrariaContent.Text;
+			Config.TerrariaContentDirectory = textBoxTerrariaContent.Text ?? "";
 		}
 
 		#endregion
 		//--------------------------------
 		#region Extracting
 
-		private void OnExtract(object sender, RoutedEventArgs e) {
+		private async void OnExtract(object sender, RoutedEventArgs e) {
 			string input = Config.Extract.CurrentInput;
 			string output = (Config.Extract.UseInput ? Config.Extract.CurrentInput : Config.Extract.CurrentOutput);
 			bool allowImages = Config.Extract.AllowImages;
@@ -224,11 +176,11 @@ namespace TConvert {
 			Thread thread;
 			if (Config.Extract.Mode == InputModes.Folder) {
 				if (!Helpers.DirectoryExistsSafe(input)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the input folder.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the input folder.", "Invalid Path");
 					return;
 				}
 				if (!Helpers.IsPathValid(output)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Output folder path is invalid.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Output folder path is invalid.", "Invalid Path");
 					return;
 				}
 				input = Helpers.FixPathSafe(input);
@@ -239,11 +191,11 @@ namespace TConvert {
 			}
 			else {
 				if (!Helpers.FileExistsSafe(input)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the input file.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the input file.", "Invalid Path");
 					return;
 				}
 				if (!Helpers.IsPathValid(output)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Output file path is invalid.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Output file path is invalid.", "Invalid Path");
 					return;
 				}
 				input = Helpers.FixPathSafe(input);
@@ -258,7 +210,7 @@ namespace TConvert {
 			if (!loaded)
 				return;
 			Config.Extract.Mode = (InputModes)comboBoxExtractMode.SelectedIndex;
-			
+
 			switch (Config.Extract.Mode) {
 			case InputModes.Folder:
 				labelExtractInput.Content = "Input Folder";
@@ -269,30 +221,30 @@ namespace TConvert {
 				labelExtractOutput.Content = "Output File";
 				break;
 			}
-			textBoxExtractInput.Text = Config.Extract.CurrentInput;
-			textBoxExtractOutput.Text = Config.Extract.CurrentOutput;
+			textBoxExtractInput.Text = Config.Extract.CurrentInput ?? "";
+			textBoxExtractOutput.Text = Config.Extract.CurrentOutput ?? "";
 			buttonExtractUseTerraria.IsEnabled = !Config.Extract.UseInput && Config.Extract.Mode == InputModes.Folder;
 			checkBoxExtractImages.IsEnabled = Config.Extract.Mode == InputModes.Folder;
 			checkBoxExtractSounds.IsEnabled = Config.Extract.Mode == InputModes.Folder;
 			checkBoxExtractFonts.IsEnabled = Config.Extract.Mode == InputModes.Folder;
 			checkBoxExtractWaveBank.IsEnabled = Config.Extract.Mode == InputModes.Folder;
 		}
-		private void OnExtractChangeInput(object sender, RoutedEventArgs e) {
-			string path = GetPath(Config.Extract.CurrentInput, true, true);
+		private async void OnExtractChangeInput(object sender, RoutedEventArgs e) {
+			string path = await GetPathAsync(Config.Extract.CurrentInput, true, true);
 			if (path != null) {
 				Config.Extract.CurrentInput = path;
 				textBoxExtractInput.Text = path;
 			}
 		}
-		private void OnExtractChangeOutput(object sender, RoutedEventArgs e) {
-			string path = GetPath(Config.Extract.CurrentOutput, false, true);
+		private async void OnExtractChangeOutput(object sender, RoutedEventArgs e) {
+			string path = await GetPathAsync(Config.Extract.CurrentOutput, false, true);
 			if (path != null) {
 				Config.Extract.CurrentOutput = path;
 				textBoxExtractOutput.Text = path;
 			}
 		}
 		private void OnExtractUseInputChecked(object sender, RoutedEventArgs e) {
-			Config.Extract.UseInput = checkBoxExtractUseInput.IsChecked.Value;
+			Config.Extract.UseInput = checkBoxExtractUseInput.IsChecked == true;
 			textBoxExtractOutput.IsEnabled = !Config.Extract.UseInput;
 			buttonExtractOutput.IsEnabled = !Config.Extract.UseInput;
 			buttonExtractUseTerraria.IsEnabled = !Config.Extract.UseInput && Config.Extract.Mode == InputModes.Folder;
@@ -300,45 +252,45 @@ namespace TConvert {
 		private void OnExtractImagesChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Extract.AllowImages = checkBoxExtractImages.IsChecked.Value;
+			Config.Extract.AllowImages = checkBoxExtractImages.IsChecked == true;
 		}
 		private void OnExtractSoundsChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Extract.AllowSounds = checkBoxExtractSounds.IsChecked.Value;
+			Config.Extract.AllowSounds = checkBoxExtractSounds.IsChecked == true;
 		}
 		private void OnExtractFontsChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Extract.AllowFonts = checkBoxExtractFonts.IsChecked.Value;
+			Config.Extract.AllowFonts = checkBoxExtractFonts.IsChecked == true;
 		}
 		private void OnExtractWaveBankChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Extract.AllowWaveBank = checkBoxExtractWaveBank.IsChecked.Value;
+			Config.Extract.AllowWaveBank = checkBoxExtractWaveBank.IsChecked == true;
 		}
 		private void OnExtractUseTerraria(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
 			Config.Extract.FolderInput = Config.TerrariaContentDirectory;
-			textBoxExtractInput.Text = Config.TerrariaContentDirectory;
+			textBoxExtractInput.Text = Config.TerrariaContentDirectory ?? "";
 		}
 		private void OnExtractInputChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Extract.CurrentInput = textBoxExtractInput.Text;
+			Config.Extract.CurrentInput = textBoxExtractInput.Text ?? "";
 		}
 		private void OnExtractOutputChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Extract.CurrentOutput = textBoxExtractOutput.Text;
+			Config.Extract.CurrentOutput = textBoxExtractOutput.Text ?? "";
 		}
 
 		#endregion
 		//--------------------------------
 		#region Converting
 
-		private void OnConvert(object sender, RoutedEventArgs e) {
+		private async void OnConvert(object sender, RoutedEventArgs e) {
 			string input = Config.Convert.CurrentInput;
 			string output = (Config.Convert.UseInput ? Config.Convert.CurrentInput : Config.Convert.CurrentOutput);
 			bool allowImages = Config.Convert.AllowImages;
@@ -347,11 +299,11 @@ namespace TConvert {
 			Thread thread;
 			if (Config.Convert.Mode == InputModes.Folder) {
 				if (!Helpers.DirectoryExistsSafe(input)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the input folder.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the input folder.", "Invalid Path");
 					return;
 				}
 				if (!Helpers.IsPathValid(output)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Output folder path is invalid.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Output folder path is invalid.", "Invalid Path");
 					return;
 				}
 				input = Helpers.FixPathSafe(input);
@@ -362,11 +314,11 @@ namespace TConvert {
 			}
 			else {
 				if (!Helpers.FileExistsSafe(input)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the input file", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the input file", "Invalid Path");
 					return;
 				}
 				if (!Helpers.IsPathValid(output)) {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Output file path is invalid.", "Invalid Path");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Output file path is invalid.", "Invalid Path");
 					return;
 				}
 				input = Helpers.FixPathSafe(input);
@@ -393,28 +345,28 @@ namespace TConvert {
 				labelConvertOutput.Content = "Output File";
 				break;
 			}
-			textBoxConvertInput.Text = Config.Convert.CurrentInput;
-			textBoxConvertOutput.Text = Config.Convert.CurrentOutput;
+			textBoxConvertInput.Text = Config.Convert.CurrentInput ?? "";
+			textBoxConvertOutput.Text = Config.Convert.CurrentOutput ?? "";
 			buttonConvertUseTerraria.IsEnabled = !Config.Convert.UseInput && Config.Convert.Mode == InputModes.Folder;
 			checkBoxConvertImages.IsEnabled = Config.Convert.Mode == InputModes.Folder;
 			checkBoxConvertSounds.IsEnabled = Config.Convert.Mode == InputModes.Folder;
 		}
-		private void OnConvertChangeInput(object sender, RoutedEventArgs e) {
-			string path = GetPath(Config.Convert.CurrentInput, true, false);
+		private async void OnConvertChangeInput(object sender, RoutedEventArgs e) {
+			string path = await GetPathAsync(Config.Convert.CurrentInput, true, false);
 			if (path != null) {
 				Config.Convert.CurrentInput = path;
 				textBoxConvertInput.Text = path;
 			}
 		}
-		private void OnConvertChangeOutput(object sender, RoutedEventArgs e) {
-			string path = GetPath(Config.Convert.CurrentOutput, false, false);
+		private async void OnConvertChangeOutput(object sender, RoutedEventArgs e) {
+			string path = await GetPathAsync(Config.Convert.CurrentOutput, false, false);
 			if (path != null) {
 				Config.Convert.CurrentOutput = path;
 				textBoxConvertOutput.Text = path;
 			}
 		}
 		private void OnConvertUseInputChecked(object sender, RoutedEventArgs e) {
-			Config.Convert.UseInput = checkBoxConvertUseInput.IsChecked.Value;
+			Config.Convert.UseInput = checkBoxConvertUseInput.IsChecked == true;
 			textBoxConvertOutput.IsEnabled = !Config.Convert.UseInput;
 			buttonConvertOutput.IsEnabled = !Config.Convert.UseInput;
 			buttonConvertUseTerraria.IsEnabled = !Config.Convert.UseInput && Config.Convert.Mode == InputModes.Folder;
@@ -422,48 +374,48 @@ namespace TConvert {
 		private void OnConvertImagesChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Convert.AllowImages = checkBoxConvertImages.IsChecked.Value;
+			Config.Convert.AllowImages = checkBoxConvertImages.IsChecked == true;
 		}
 		private void OnConvertSoundsChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Convert.AllowSounds = checkBoxConvertSounds.IsChecked.Value;
+			Config.Convert.AllowSounds = checkBoxConvertSounds.IsChecked == true;
 		}
 		private void OnConvertUseTerraria(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
 			Config.Convert.FolderOutput = Config.TerrariaContentDirectory;
-			textBoxConvertOutput.Text = Config.TerrariaContentDirectory;
+			textBoxConvertOutput.Text = Config.TerrariaContentDirectory ?? "";
 		}
 		private void OnConvertInputChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Convert.CurrentInput = textBoxConvertInput.Text;
+			Config.Convert.CurrentInput = textBoxConvertInput.Text ?? "";
 		}
 		private void OnConvertOutputChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Convert.CurrentOutput = textBoxConvertOutput.Text;
+			Config.Convert.CurrentOutput = textBoxConvertOutput.Text ?? "";
 		}
 
 		#endregion
 		//--------------------------------
 		#region Backup/Restore
 
-		private void OnBackup(object sender, RoutedEventArgs e) {
+		private async void OnBackup(object sender, RoutedEventArgs e) {
 			string input = Config.Backup.FolderContent;
 			string output = Config.Backup.FolderBackup;
 
 			if (!Helpers.DirectoryExistsSafe(input)) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the Content folder.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the Content folder.", "Invalid Path");
 				return;
 			}
 			if (!Helpers.IsPathValid(output)) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "The Backup folder path is invalid.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "The Backup folder path is invalid.", "Invalid Path");
 				return;
 			}
 			if (string.Compare(Path.GetFullPath(input), Path.GetFullPath(output), true) == 0) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Backup paths cannot be the same folder.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Backup paths cannot be the same folder.", "Invalid Path");
 				return;
 			}
 
@@ -474,20 +426,20 @@ namespace TConvert {
 			});
 			Processing.StartProgressThread(this, "Backing Up...", Config.AutoCloseProgress, Config.CompressImages, Config.CompletionSound, Config.PremultiplyAlpha, thread);
 		}
-		private void OnRestore(object sender, RoutedEventArgs e) {
+		private async void OnRestore(object sender, RoutedEventArgs e) {
 			string input = Config.Backup.FolderBackup;
 			string output = Config.Backup.FolderContent;
 
 			if (!Helpers.DirectoryExistsSafe(input)) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the Backup folder.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the Backup folder.", "Invalid Path");
 				return;
 			}
 			if (!Helpers.DirectoryExistsSafe(output)) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the Content folder.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the Content folder.", "Invalid Path");
 				return;
 			}
 			if (string.Compare(Path.GetFullPath(input), Path.GetFullPath(output), true) == 0) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Restore paths cannot be the same folder.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Restore paths cannot be the same folder.", "Invalid Path");
 				return;
 			}
 
@@ -498,122 +450,106 @@ namespace TConvert {
 			});
 			Processing.StartProgressThread(this, "Restoring...", Config.AutoCloseProgress, Config.CompressImages, Config.CompletionSound, Config.PremultiplyAlpha, thread);
 		}
-		private void OnBackupChangeContent(object sender, RoutedEventArgs e) {
-			System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog();
-			dialog.ShowNewFolderButton = true;
-			dialog.Description = "Choose Content folder";
-			dialog.SelectedPath = Config.Backup.FolderContent;
-			if (dialog.SelectedPath == string.Empty)
-				dialog.SelectedPath = lastFolderPath;
-			var result = FolderBrowserLauncher.ShowFolderBrowser(dialog);
-			if (result == System.Windows.Forms.DialogResult.OK) {
-				Config.Backup.FolderContent = dialog.SelectedPath;
-				textBoxContent.Text = dialog.SelectedPath;
+		private async void OnBackupChangeContent(object sender, RoutedEventArgs e) {
+			string path = await PickFolderAsync("Choose Content folder", Config.Backup.FolderContent);
+			if (path != null) {
+				Config.Backup.FolderContent = path;
+				textBoxContent.Text = path;
 			}
-			lastFolderPath = dialog.SelectedPath;
 		}
-		private void OnBackupChangeBackup(object sender, RoutedEventArgs e) {
-			System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog();
-			dialog.ShowNewFolderButton = true;
-			dialog.Description = "Choose Backup folder";
-			dialog.SelectedPath = Config.Backup.FolderBackup;
-			if (dialog.SelectedPath == string.Empty)
-				dialog.SelectedPath = lastFolderPath;
-			var result = FolderBrowserLauncher.ShowFolderBrowser(dialog);
-			if (result == System.Windows.Forms.DialogResult.OK) {
-				Config.Backup.FolderBackup = dialog.SelectedPath;
-				textBoxBackup.Text = dialog.SelectedPath;
+		private async void OnBackupChangeBackup(object sender, RoutedEventArgs e) {
+			string path = await PickFolderAsync("Choose Backup folder", Config.Backup.FolderBackup);
+			if (path != null) {
+				Config.Backup.FolderBackup = path;
+				textBoxBackup.Text = path;
 			}
-			lastFolderPath = dialog.SelectedPath;
 		}
 		private void OnBackupUseTerraria(object sender, RoutedEventArgs e) {
 			Config.Backup.FolderContent = Config.TerrariaContentDirectory;
-			textBoxContent.Text = Config.TerrariaContentDirectory;
+			textBoxContent.Text = Config.TerrariaContentDirectory ?? "";
 		}
 		private void OnContentChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Backup.FolderContent = textBoxContent.Text;
+			Config.Backup.FolderContent = textBoxContent.Text ?? "";
 		}
 		private void OnBackupChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Backup.FolderBackup = textBoxBackup.Text;
+			Config.Backup.FolderBackup = textBoxBackup.Text ?? "";
 		}
 
 		#endregion
 		//--------------------------------
 		#region Scripting
 
-		private void OnRunScript(object sender, RoutedEventArgs e) {
+		private async void OnRunScript(object sender, RoutedEventArgs e) {
 			string input = Config.Script.File;
 
-			Thread thread;
 			if (!Helpers.FileExistsSafe(input)) {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Could not find the script file.", "Invalid Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Could not find the script file.", "Invalid Path");
 				return;
 			}
 			input = Helpers.FixPathSafe(input);
-			thread = new Thread(() => {
+			Thread thread = new Thread(() => {
 				Processing.RunScript(input);
 			});
 			Processing.StartProgressThread(this, "Running Script...", Config.AutoCloseProgress, Config.CompressImages, Config.CompletionSound, Config.PremultiplyAlpha, thread);
 		}
-		private void OnChangeScript(object sender, RoutedEventArgs e) {
-			OpenFileDialog dialog = new OpenFileDialog();
-			dialog.Filter = "Xml files (*.xml)|*.xml|All files (*.*)|*.*";
-			dialog.FilterIndex = 0;
-			dialog.Title = "Choose script file";
-			dialog.CheckFileExists = true;
-			if (Config.Script.File != string.Empty) {
-				try {
-					dialog.FileName = Path.GetFileName(Config.Script.File);
-					dialog.InitialDirectory = Path.GetDirectoryName(Config.Script.File);
+		private async void OnChangeScript(object sender, RoutedEventArgs e) {
+			IStorageFolder start = await ResolveFolderAsync(Config.Script.File) ?? await ResolveFolderAsync(lastFilePath);
+			FilePickerOpenOptions options = new FilePickerOpenOptions {
+				Title = "Choose script file",
+				AllowMultiple = false,
+				SuggestedStartLocation = start,
+				FileTypeFilter = new[] {
+					new FilePickerFileType("Xml files (*.xml)") { Patterns = new[] { "*.xml" } },
+					new FilePickerFileType("All files (*.*)") { Patterns = new[] { "*" } },
 				}
-				catch {
-					dialog.InitialDirectory = lastFilePath;
+			};
+			if (!string.IsNullOrEmpty(Config.Script.File)) {
+				try { options.SuggestedFileName = Path.GetFileName(Config.Script.File); } catch { }
+			}
+			IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(options);
+			if (files.Count > 0) {
+				string path = files[0].TryGetLocalPath();
+				if (!string.IsNullOrEmpty(path)) {
+					textBoxScript.Text = path;
+					Config.Script.File = path;
+					try { lastFilePath = Path.GetDirectoryName(path); } catch { }
 				}
 			}
-			else {
-				dialog.InitialDirectory = lastFilePath;
-			}
-			var result = dialog.ShowDialog(this);
-			if (result.HasValue && result.Value) {
-				textBoxScript.Text = dialog.FileName;
-				Config.Script.File = dialog.FileName;
-			}
-			try {
-				lastFilePath = Path.GetDirectoryName(dialog.FileName);
-			}
-			catch { }
 		}
 		private void OnScriptChanged(object sender, TextChangedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.Script.File = textBoxScript.Text;
+			Config.Script.File = textBoxScript.Text ?? "";
 		}
 
 		#endregion
 		//--------------------------------
 		#region File Drop
 
-		private void OnFileDrop(object sender, DragEventArgs e) {
-			labelDrop.Visibility = Visibility.Hidden;
-			if (this.OwnedWindows.Count == 0 && e.Data.GetDataPresent(DataFormats.FileDrop)) {
+		private async void OnFileDrop(object sender, DragEventArgs e) {
+			labelDrop.IsVisible = false;
+			var items = e.Data.GetFiles();
+			if (OwnedWindows.Count == 0 && items != null) {
 				List<string> files = new List<string>();
 				List<string> extractFiles = new List<string>();
 				List<string> convertFiles = new List<string>();
 				List<string> scriptFiles = new List<string>();
-				string[] initialFiles = (string[])e.Data.GetData(DataFormats.FileDrop);
 
 				// Allow extracting/converting of directories too
-				foreach (string file in initialFiles) {
+				foreach (IStorageItem item in items) {
+					string file = item.TryGetLocalPath();
+					if (string.IsNullOrEmpty(file))
+						continue;
 					if (Directory.Exists(file))
 						files.AddRange(Helpers.FindAllFiles(file));
 					else
 						files.Add(file);
 				}
-				
+
 				foreach (string file in files) {
 					string ext = Path.GetExtension(file).ToLower();
 					switch (ext) {
@@ -637,13 +573,7 @@ namespace TConvert {
 				}
 
 				if (extractFiles.Count == 0 && convertFiles.Count == 0 && scriptFiles.Count == 0) {
-					// Prevent Explorer from freazing until the message box is closed
-					Thread showThread = new Thread(() => {
-						Application.Current.Dispatcher.Invoke(() => {
-							TriggerMessageBox.Show(this, MessageIcon.Warning, "No files to convert or extract, or scripts to run!", "File Drop");
-						});
-					});
-					showThread.Start();
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "No files to convert or extract, or scripts to run!", "File Drop");
 				}
 				else {
 					Thread thread = new Thread(() => {
@@ -654,76 +584,66 @@ namespace TConvert {
 			}
 		}
 		private void OnFileDropEnter(object sender, DragEventArgs e) {
-			if (this.OwnedWindows.Count == 0 && e.Data.GetDataPresent(DataFormats.FileDrop)) {
-				labelDrop.Visibility = Visibility.Visible;
-				e.Effects = DragDropEffects.Copy;
+			var items = e.Data.GetFiles();
+			if (OwnedWindows.Count == 0 && items != null) {
+				labelDrop.IsVisible = true;
+				e.DragEffects = DragDropEffects.Copy;
 			}
 			else {
-				e.Effects = DragDropEffects.None;
+				e.DragEffects = DragDropEffects.None;
 			}
 			e.Handled = true;
 		}
 		private void OnFileDropOver(object sender, DragEventArgs e) {
-			if (this.OwnedWindows.Count == 0 && e.Data.GetDataPresent(DataFormats.FileDrop)) {
-				e.Effects = DragDropEffects.Copy;
+			var items = e.Data.GetFiles();
+			if (OwnedWindows.Count == 0 && items != null) {
+				e.DragEffects = DragDropEffects.Copy;
 			}
 			else {
-				e.Effects = DragDropEffects.None;
+				e.DragEffects = DragDropEffects.None;
 			}
 			e.Handled = true;
 		}
 		private void OnFileDropLeave(object sender, DragEventArgs e) {
-			labelDrop.Visibility = Visibility.Hidden;
+			labelDrop.IsVisible = false;
 		}
 
 		#endregion
 		//--------------------------------
 		#region Menu Items
 
-		private void OnLaunchTerraria(object sender, RoutedEventArgs e) {
-			if (Config.TerrariaContentDirectory != string.Empty) {
+		private async void OnLaunchTerraria(object sender, RoutedEventArgs e) {
+			if (!string.IsNullOrEmpty(Config.TerrariaContentDirectory)) {
 				try {
 					string dir = Path.GetDirectoryName(Config.TerrariaContentDirectory);
 					string terraria = Path.Combine(dir, "Terraria.exe");
+					if (!File.Exists(terraria))
+						terraria = Path.Combine(dir, "Terraria");
 					if (File.Exists(terraria)) {
 						ProcessStartInfo start = new ProcessStartInfo();
 						start.FileName = terraria;
-						start.Arguments = TerrariaLocator.FindTerraLauncherSaveDirectory(terraria);
 						start.WorkingDirectory = dir;
+						start.UseShellExecute = false;
 						Process.Start(start);
 						return;
 					}
 				}
 				catch { }
-
-				try {
-					string dir = Config.TerrariaContentDirectory;
-					string terraria = Path.Combine(dir, "Terraria.exe");
-					if (File.Exists(terraria)) {
-						ProcessStartInfo start = new ProcessStartInfo();
-						start.FileName = terraria;
-						start.Arguments = TerrariaLocator.FindTerraLauncherSaveDirectory(terraria);
-						start.WorkingDirectory = dir;
-						Process.Start(start);
-						return;
-					}
-				}
-				catch { }
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "Failed to locate Terraria executable.", "Missing Exe");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Failed to locate Terraria executable.", "Missing Exe");
 			}
 			else {
-				TriggerMessageBox.Show(this, MessageIcon.Warning, "No path to Terraria specified.", "No Path");
+				await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "No path to Terraria specified.", "No Path");
 			}
 		}
-		private void OnOpenTerrariaFolder(object sender, RoutedEventArgs e) {
-			if (Config.TerrariaContentDirectory != string.Empty) {
+		private async void OnOpenTerrariaFolder(object sender, RoutedEventArgs e) {
+			if (!string.IsNullOrEmpty(Config.TerrariaContentDirectory)) {
 				string dir = Config.TerrariaContentDirectory;
 				try {
 					dir = Path.GetDirectoryName(Config.TerrariaContentDirectory);
-					Process.Start(dir);
+					Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
 				}
 				catch {
-					TriggerMessageBox.Show(this, MessageIcon.Warning, "Failed to locate Terraria folder.", "Missing Folder");
+					await TriggerMessageBox.ShowAsync(this, MessageIcon.Warning, "Failed to locate Terraria folder.", "Missing Folder");
 				}
 			}
 		}
@@ -734,45 +654,45 @@ namespace TConvert {
 		private void OnPremultiplyAlphaChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.PremultiplyAlpha = menuItemPremultiply.IsChecked;
+			Config.PremultiplyAlpha = menuItemPremultiply.IsChecked == true;
 		}
 		private void OnCompressImagesChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.CompressImages = menuItemCompressImages.IsChecked;
+			Config.CompressImages = menuItemCompressImages.IsChecked == true;
 		}
 		private void OnCompletionSoundChecked(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.CompletionSound = menuItemCompletionSound.IsChecked;
+			Config.CompletionSound = menuItemCompletionSound.IsChecked == true;
 		}
 		private void OnAutoCloseProgress(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.AutoCloseProgress = menuItemAutoCloseProgress.IsChecked;
+			Config.AutoCloseProgress = menuItemAutoCloseProgress.IsChecked == true;
 		}
 		private void OnAutoCloseDropProgress(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.AutoCloseDropProgress = menuItemAutoCloseDropProgress.IsChecked;
+			Config.AutoCloseDropProgress = menuItemAutoCloseDropProgress.IsChecked == true;
 		}
 		private void OnAutoCloseCmdProgress(object sender, RoutedEventArgs e) {
 			if (!loaded)
 				return;
-			Config.AutoCloseCmdProgress = menuItemAutoCloseCmdProgress.IsChecked;
+			Config.AutoCloseCmdProgress = menuItemAutoCloseCmdProgress.IsChecked == true;
 		}
 
-		private void OnAbout(object sender, RoutedEventArgs e) {
-			AboutWindow.Show(this);
+		private async void OnAbout(object sender, RoutedEventArgs e) {
+			await AboutWindow.ShowAsync(this);
 		}
 		private void OnHelp(object sender, RoutedEventArgs e) {
-			Process.Start("https://github.com/trigger-death/TConvert/wiki");
+			OpenUrl("https://github.com/trigger-death/TConvert/wiki");
 		}
-		private void OnCredits(object sender, RoutedEventArgs e) {
-			CreditsWindow.Show(this);
+		private async void OnCredits(object sender, RoutedEventArgs e) {
+			await CreditsWindow.ShowAsync(this);
 		}
 		private void OnViewOnGitHub(object sender, RoutedEventArgs e) {
-			Process.Start("https://github.com/trigger-death/TConvert");
+			OpenUrl("https://github.com/trigger-death/TConvert");
 		}
 
 		#endregion
@@ -781,62 +701,127 @@ namespace TConvert {
 		//=========== HELPERS ============
 		#region Helpers
 
-		private string GetPath(string currentPath, bool input, bool extract) {
+		private void OpenUrl(string url) {
+			try {
+				Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+			}
+			catch { }
+		}
+		private async Task<IStorageFolder> ResolveFolderAsync(string path) {
+			try {
+				if (!string.IsNullOrWhiteSpace(path)) {
+					string dir = path;
+					if (!Directory.Exists(dir))
+						dir = Path.GetDirectoryName(dir);
+					if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) {
+						IStorageFolder folder = await StorageProvider.TryGetFolderFromPathAsync(dir);
+						if (folder != null)
+							return folder;
+					}
+				}
+			}
+			catch { }
+			return null;
+		}
+		private async Task<string> PickFolderAsync(string title, string currentPath) {
+			IStorageFolder start = await ResolveFolderAsync(currentPath) ?? await ResolveFolderAsync(lastFolderPath);
+			try {
+				IReadOnlyList<IStorageFolder> folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
+					Title = title,
+					AllowMultiple = false,
+					SuggestedStartLocation = start,
+				});
+				if (folders.Count > 0) {
+					string path = folders[0].TryGetLocalPath();
+					if (!string.IsNullOrEmpty(path)) {
+						lastFolderPath = path;
+						return path;
+					}
+				}
+			}
+			catch { }
+			return null;
+		}
+		private async Task<string> GetPathAsync(string currentPath, bool input, bool extract) {
 			switch (extract ? Config.Extract.Mode : Config.Convert.Mode) {
 			case InputModes.Folder: {
-					System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog();
-					dialog.ShowNewFolderButton = true;
-					dialog.Description = "Choose " + (input ? "input" : "output") + " folder";
-					dialog.SelectedPath = currentPath;
-					if (dialog.SelectedPath == string.Empty)
-						dialog.SelectedPath = lastFolderPath;
-					var result = FolderBrowserLauncher.ShowFolderBrowser(dialog);
-					lastFolderPath = dialog.SelectedPath;
-					if (result == System.Windows.Forms.DialogResult.OK) {
-						return dialog.SelectedPath;
-					}
-					break;
+					string title = "Choose " + (input ? "input" : "output") + " folder";
+					return await PickFolderAsync(title, currentPath);
 				}
 			case InputModes.File: {
-					FileDialog dialog;
-					if (input)
-						dialog = new OpenFileDialog();
-					else
-						dialog = new SaveFileDialog();
-					string audioFiles = "*.wav;*.mp3;*.mp2;*.mpga;*.m4a;*.aac;*.flac;*.ogg;*.wma;*.aif;*.aiff;*.aifc";
-					dialog.Filter = (extract == input ?
-						"Xna files|*.xnb;*.xwb|" +
-						"Xnb files|*.xnb|" +
-						"Xwb files|*.xwb|" :
-						"Image & Audio files (*.png;*.wav;...)|*.png;*.bmp;*.jpg;" + audioFiles + "|" +
-						"Image files|*.png;*.bmp;*.jpg;|" +
-						"Audio files (*.wav;*.mp3;...)|" + audioFiles + "|"
-						) + "All files|*.*";
-					dialog.FilterIndex = 0;
-					dialog.Title = "Choose " + (input ? "input" : "output") + " file";
-					dialog.CheckFileExists = input;
-					if (currentPath != string.Empty) {
-						try {
-							dialog.FileName = Path.GetFileName(currentPath);
-						}
-						catch { }
-						try {
-							dialog.InitialDirectory = Path.GetDirectoryName(currentPath);
-						}
-						catch {
-							dialog.InitialDirectory = lastFilePath;
-						}
+					FilePickerFileType allType = new FilePickerFileType("All files") { Patterns = new[] { "*" } };
+					List<FilePickerFileType> filters = new List<FilePickerFileType>();
+					if (extract == input) {
+						filters.Add(new FilePickerFileType("Xna files") { Patterns = new[] { "*.xnb", "*.xwb" } });
+						filters.Add(new FilePickerFileType("Xnb files") { Patterns = new[] { "*.xnb" } });
+						filters.Add(new FilePickerFileType("Xwb files") { Patterns = new[] { "*.xwb" } });
 					}
 					else {
-						dialog.InitialDirectory = lastFilePath;
+						filters.Add(new FilePickerFileType("Image & Audio files") {
+							Patterns = new[] { "*.png", "*.bmp", "*.jpg", "*.wav", "*.mp3", "*.mp2", "*.mpga", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.wma", "*.aif", "*.aiff", "*.aifc" }
+						});
+						filters.Add(new FilePickerFileType("Image files") { Patterns = new[] { "*.png", "*.bmp", "*.jpg" } });
+						filters.Add(new FilePickerFileType("Audio files") { Patterns = new[] { "*.wav", "*.mp3", "*.mp2", "*.mpga", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.wma", "*.aif", "*.aiff", "*.aifc" } });
 					}
-					var result = dialog.ShowDialog(this);
-					try {
-						lastFilePath = Path.GetDirectoryName(dialog.FileName);
+					filters.Add(allType);
+
+					string dir = null;
+					string fileName = null;
+					if (!string.IsNullOrEmpty(currentPath)) {
+						try { fileName = Path.GetFileName(currentPath); } catch { }
+						try {
+							dir = Path.GetDirectoryName(currentPath);
+							if (!Directory.Exists(dir))
+								dir = null;
+						}
+						catch { }
 					}
-					catch { }
-					if (result.HasValue && result.Value) {
-						return dialog.FileName;
+					if (dir == null)
+						dir = lastFilePath;
+					IStorageFolder start = await ResolveFolderAsync(dir);
+
+					string title = "Choose " + (input ? "input" : "output") + " file";
+					if (input) {
+						FilePickerOpenOptions options = new FilePickerOpenOptions {
+							Title = title,
+							AllowMultiple = false,
+							SuggestedStartLocation = start,
+							FileTypeFilter = filters,
+						};
+						if (!string.IsNullOrEmpty(fileName))
+							options.SuggestedFileName = fileName;
+						try {
+							IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(options);
+							if (files.Count > 0) {
+								string path = files[0].TryGetLocalPath();
+								if (!string.IsNullOrEmpty(path)) {
+									try { lastFilePath = Path.GetDirectoryName(path); } catch { }
+									return path;
+								}
+							}
+						}
+						catch { }
+					}
+					else {
+						FilePickerSaveOptions options = new FilePickerSaveOptions {
+							Title = title,
+							SuggestedStartLocation = start,
+							FileTypeChoices = filters,
+							ShowOverwritePrompt = true,
+						};
+						if (!string.IsNullOrEmpty(fileName))
+							options.SuggestedFileName = fileName;
+						try {
+							IStorageFile file = await StorageProvider.SaveFilePickerAsync(options);
+							if (file != null) {
+								string path = file.TryGetLocalPath();
+								if (!string.IsNullOrEmpty(path)) {
+									try { lastFilePath = Path.GetDirectoryName(path); } catch { }
+									return path;
+								}
+							}
+						}
+						catch { }
 					}
 					break;
 				}

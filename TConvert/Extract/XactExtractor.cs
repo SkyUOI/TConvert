@@ -114,17 +114,28 @@ namespace TConvert.Extract {
 				}
 			}
 			catch { }
-			path = Path.Combine(
-				Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-				"My Games", "Terraria", WaveBankList
-			);
-			try {
-				if (File.Exists(path)) {
-					ReadWaveBankList(path);
-					return;
+			string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+			if (!string.IsNullOrEmpty(documents)) {
+				path = Path.Combine(documents, "My Games", "Terraria", WaveBankList);
+				try {
+					if (File.Exists(path)) {
+						ReadWaveBankList(path);
+						return;
+					}
 				}
+				catch { }
 			}
-			catch { }
+			string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+			if (!string.IsNullOrEmpty(home)) {
+				path = Path.Combine(home, ".local", "share", "Terraria", WaveBankList);
+				try {
+					if (File.Exists(path)) {
+						ReadWaveBankList(path);
+						return;
+					}
+				}
+				catch { }
+			}
 			if (!string.IsNullOrEmpty(TerrariaLocator.TerrariaContentDirectory)) {
 				path = Path.Combine(
 					Path.GetDirectoryName(TerrariaLocator.TerrariaContentDirectory),
@@ -369,8 +380,11 @@ namespace TConvert.Extract {
 					// output.putInt(pos - 8);
 					// output.position(pos);
 					writer.Close();
-					
-					FFmpeg.Convert(wmaPath, path);
+
+					if (!FFmpeg.Convert(wmaPath, path)) {
+						File.Delete(wmaPath);
+						throw new XwbException("Failed to convert track with FFmpeg. Make sure ffmpeg is installed.");
+					}
 
 					File.Delete(wmaPath);
 				} else if (codec == MiniFormatTag_ADPCM) {

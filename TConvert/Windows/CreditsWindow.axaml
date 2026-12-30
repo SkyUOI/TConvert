@@ -1,0 +1,35 @@
+<Window x:Class="TConvert.Windows.CreditsWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Credits" Background="#FFF0F0F0" CanResize="False" ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Icon="/Resources/Icons/Credits.png" SizeToContent="WidthAndHeight">
+
+    <Grid x:Name="clientArea" Width="360" Height="310">
+        <StackPanel Margin="10,10,10,42">
+            <TextBlock TextWrapping="Wrap" Padding="5">
+                Image/Sound extraction capabilities thanks to <Button Content="TExtract" Tag="https://github.com/antag99/TExtract" Click="OnLinkClick" Padding="0" Margin="0" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC"/>.
+            </TextBlock>
+            <Separator Height="11" Margin="20,0"/>
+            <TextBlock TextWrapping="Wrap" Padding="5">
+                Wave conversion thanks to <Button Content="WAVToXNBSoundConverter" Tag="https://github.com/JavidPack/WAVToXNBSoundConverter" Click="OnLinkClick" Padding="0" Margin="0" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC"/>.
+            </TextBlock>
+            <Separator Height="11" Margin="20,0"/>
+            <TextBlock TextWrapping="Wrap" Padding="5">
+                Png conversion thanks to <Button Content="png_to_xnb" Tag="https://github.com/sullerandras/png_to_xnb" Click="OnLinkClick" Padding="0" Margin="0" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC"/>.
+            </TextBlock>
+            <Separator Height="11" Margin="20,0"/>
+            <TextBlock TextWrapping="Wrap" Padding="5">
+                Font extraction thanks to <Button Content="FNA-XNA" Tag="https://github.com/FNA-XNA/FNA" Click="OnLinkClick" Padding="0" Margin="0" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC"/>.
+            </TextBlock>
+            <Separator Height="11" Margin="20,0"/>
+            <TextBlock TextWrapping="Wrap" Padding="5">
+                Wave bank song conversion thanks to <Button Content="FFmpeg" Tag="https://github.com/FFmpeg/FFmpeg" Click="OnLinkClick" Padding="0" Margin="0" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC"/>, which is under GNU Lesser General Public License version 2.1.
+            </TextBlock>
+            <Separator Height="11" Margin="20,0"/>
+            <TextBlock TextWrapping="Wrap" Padding="5">
+                Most icons from or modified from <Button Content="Fugue Icon Pack" Tag="http://p.yusukekamiyamane.com/" Click="OnLinkClick" Padding="0" Margin="0" Background="Transparent" BorderThickness="0" Foreground="#FF0066CC"/>.
+            </TextBlock>
+        </StackPanel>
+
+        <Button Content="Close" HorizontalAlignment="Right" Margin="0,0,10,10" VerticalAlignment="Bottom" Width="80" Click="OnClose"/>
+    </Grid>
+</Window>

@@ -24,11 +24,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
 using TConvert.Properties;
 using TConvert.Util;
 
@@ -37,16 +32,46 @@ namespace TConvert.Extract {
 		//========== CONSTANTS ===========
 		#region Constants
 
-		/**<summary>The path of the temporary executable.</summary>*/
+		/**<summary>The path of the temporary Windows executable.</summary>*/
 		private static readonly string TempFFmpeg = Path.Combine(Path.GetTempPath(), "TriggersToolsGames", "ffmpeg.exe");
+		/**<summary>The resolved ffmpeg executable path.</summary>*/
+		private static readonly string FFmpegPath;
 
 		#endregion
 		//========= CONSTRUCTORS =========
 		#region Constructors
 
-		/**<summary>Extracts FFmpeg.</summary>*/
+		/**<summary>Resolves or extracts FFmpeg.</summary>*/
 		static FFmpeg() {
-			EmbeddedResources.Extract(TempFFmpeg, Resources.ffmpeg);
+			if (OperatingSystem.IsWindows()) {
+				EmbeddedResources.Extract(TempFFmpeg, Resources.ffmpeg);
+				FFmpegPath = TempFFmpeg;
+			}
+			else {
+				FFmpegPath = FindSystemFFmpeg();
+			}
+		}
+
+		/**<summary>Gets whether an FFmpeg executable is available.</summary>*/
+		public static bool IsAvailable => FFmpegPath != null;
+
+		private static string FindSystemFFmpeg() {
+			string env = Environment.GetEnvironmentVariable("TCONVERT_FFMPEG");
+			if (!string.IsNullOrEmpty(env) && File.Exists(env))
+				return env;
+
+			string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+			foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) {
+				foreach (string name in new[] { "ffmpeg", "ffmpeg.exe", "avconv" }) {
+					try {
+						string candidate = Path.Combine(dir.Trim('"'), name);
+						if (File.Exists(candidate))
+							return candidate;
+					}
+					catch { }
+				}
+			}
+			return null;
 		}
 
 		#endregion
@@ -55,24 +80,35 @@ namespace TConvert.Extract {
 
 		/**<summary>Converts the specified input file to wave format.</summary>*/
 		public static bool Convert(string input, string output) {
-			List<string> command = new List<string>();
-			string arguments =
-				"-i \"" + Path.GetFullPath(input) + "\" " +
-				"-acodec pcm_s16le " +
-				"-nostdin " +
-				"-ab 128k " +
-				"-map_metadata -1 " +
-				"-y " +
-				"\"" + Path.GetFullPath(output) + "\"";
+			if (string.IsNullOrEmpty(FFmpegPath) || !File.Exists(FFmpegPath))
+				throw new FileNotFoundException("FFmpeg was not found. Install ffmpeg (or set TCONVERT_FFMPEG) and try again.");
 
 			ProcessStartInfo start = new ProcessStartInfo();
-			start.FileName = TempFFmpeg;
-			start.Arguments = arguments;
-			start.WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden;
+			start.FileName = FFmpegPath;
+			start.ArgumentList.Add("-i");
+			start.ArgumentList.Add(Path.GetFullPath(input));
+			start.ArgumentList.Add("-acodec");
+			start.ArgumentList.Add("pcm_s16le");
+			start.ArgumentList.Add("-nostdin");
+			start.ArgumentList.Add("-ab");
+			start.ArgumentList.Add("128k");
+			start.ArgumentList.Add("-map_metadata");
+			start.ArgumentList.Add("-1");
+			start.ArgumentList.Add("-y");
+			start.ArgumentList.Add(Path.GetFullPath(output));
+			start.UseShellExecute = false;
+			start.RedirectStandardOutput = true;
+			start.RedirectStandardError = true;
+			start.CreateNoWindow = true;
 
-			Process process = Process.Start(start);
-			process.WaitForExit();
-			return (process.ExitCode == 0);
+			using (Process process = Process.Start(start)) {
+				if (process == null)
+					return false;
+				process.BeginOutputReadLine();
+				process.BeginErrorReadLine();
+				process.WaitForExit();
+				return process.ExitCode == 0;
+			}
 		}
 
 		#endregion

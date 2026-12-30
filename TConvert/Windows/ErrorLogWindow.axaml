@@ -1,0 +1,23 @@
+<Window x:Class="TConvert.Windows.ErrorLogWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Height="350" Width="500" WindowStartupLocation="CenterOwner"
+        Title="Error Log" Icon="/Resources/Icons/ErrorIcon.png" ShowInTaskbar="False" MinWidth="500" MinHeight="350" Background="#FFF0F0F0">
+    <Grid>
+        <Label Margin="18,15,18,0" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="0">
+            <TextBlock TextWrapping="Wrap" Text="Errors and/or warnings occurred during last operation" HorizontalAlignment="Left" VerticalAlignment="Top" FontWeight="Bold"/>
+        </Label>
+
+        <Border Margin="18,43,18,54" BorderThickness="1" BorderBrush="#FF828790">
+            <ScrollViewer Background="#FFFBFBFB" VerticalScrollBarVisibility="Visible" Padding="4,1" HorizontalScrollBarVisibility="Auto">
+                <SelectableTextBlock x:Name="textBlockMessage" Text="Log" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            </ScrollViewer>
+        </Border>
+
+        <Border Background="#FFF0F0F0" Height="49" Margin="0" VerticalAlignment="Bottom"/>
+        <Separator Background="#FFDFDFDF" Margin="0,0,0,48" VerticalAlignment="Bottom"/>
+
+        <Button Content="Open Log File" HorizontalAlignment="Left" Margin="18,0,0,12" VerticalAlignment="Bottom" Width="128" Focusable="False" IsTabStop="False" Click="OnOpenLogFile"/>
+        <Button Content="Close" HorizontalAlignment="Right" Margin="0,0,18,12" VerticalAlignment="Bottom" Width="80" Focusable="False" IsTabStop="False" Click="OnClose"/>
+    </Grid>
+</Window>

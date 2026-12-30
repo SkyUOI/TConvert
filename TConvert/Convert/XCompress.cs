@@ -15,13 +15,8 @@
  *	along with this program.  If not, see <http://www.gnu.org/licenses/>.
  ******************************************************************************/
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
 using TConvert.Properties;
 using TConvert.Util;
 
@@ -40,8 +35,13 @@ namespace TConvert.Convert {
 		//========= CONSTRUCTORS =========
 		#region Constructors
 
-		/**<summary>Extracts and loads the xcompress dll.</summary>*/
+		/**<summary>Extracts and loads the Windows xcompress dll when running on Windows.</summary>*/
 		static XCompress() {
+			if (!OperatingSystem.IsWindows()) {
+				// xcompress32.dll is a Windows-only native library.
+				IsAvailable = false;
+				return;
+			}
 			try {
 				EmbeddedResources.Extract(TempXCompressDll, Resources.xcompress32);
 				EmbeddedResources.LoadDll(TempXCompressDll);
@@ -49,6 +49,12 @@ namespace TConvert.Convert {
 				IsAvailable = true;
 			}
 			catch (DllNotFoundException) {
+				IsAvailable = false;
+			}
+			catch (BadImageFormatException) {
+				IsAvailable = false;
+			}
+			catch (EntryPointNotFoundException) {
 				IsAvailable = false;
 			}
 		}
@@ -59,6 +65,12 @@ namespace TConvert.Convert {
 
 		/**<summary>Compresses the data.</summary>*/
 		public static byte[] Compress(byte[] decompressedData) {
+			if (!IsAvailable && OperatingSystem.IsWindows()) {
+				// Allows the availability probe inside the static constructor to run.
+			}
+			else if (!OperatingSystem.IsWindows()) {
+				throw new PlatformNotSupportedException("XNB compression is only supported on Windows.");
+			}
 			// Setup our compression context
 			int compressionContext = 0;
 
@@ -78,7 +90,7 @@ namespace TConvert.Convert {
 			XMemCompress(compressionContext,
 				compressed, ref compressedLen,
 				decompressedData, decompressedLen);
-			// Go ahead and destory our context
+			// Go ahead and destroy our context
 			XMemDestroyCompressionContext(compressionContext);
 
 			// Resize our compressed data
@@ -89,6 +101,8 @@ namespace TConvert.Convert {
 		}
 		/**<summary>Decompresses the data.</summary>*/
 		public static byte[] Decompress(byte[] compressedData, byte[] decompressedData) {
+			if (!OperatingSystem.IsWindows())
+				throw new PlatformNotSupportedException("XNB decompression through xcompress is only supported on Windows.");
 			// Setup our decompression context
 			int DecompressionContext = 0;
 
@@ -111,7 +125,7 @@ namespace TConvert.Convert {
 			}
 			catch {
 			}
-			// Go ahead and destory our context
+			// Go ahead and destroy our context
 			XMemDestroyDecompressionContext(DecompressionContext);
 			// Return our decompressed bytes
 			return decompressedData;
@@ -156,8 +170,7 @@ namespace TConvert.Convert {
 
 		[DllImport("xcompress32.dll", EntryPoint = "XMemCreateDecompressionContext")]
 		public static extern int XMemCreateDecompressionContext(
-			XMEMCODEC_TYPE CodecType,
-			ref XMEMCODEC_PARAMETERS_LZX pCodecParams,
+			XMEMCODEC_TYPE CodecType, ref XMEMCODEC_PARAMETERS_LZX pCodecParams,
 			int Flags, ref int pContext);
 
 		[DllImport("xcompress32.dll", EntryPoint = "XMemDestroyDecompressionContext")]

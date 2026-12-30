@@ -1,0 +1,253 @@
+<Window
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TConvert.MainWindow"
+        Title="TConvert"
+        CanResize="False"
+        SizeToContent="WidthAndHeight"
+        FontSize="12"
+        Opened="OnWindowLoaded"
+        Background="#FFF0F0F0"
+        Icon="/Resources/Logo112.png"
+        DragDrop.AllowDrop="True"
+        DragDrop.Drop="OnFileDrop"
+        DragDrop.DragEnter="OnFileDropEnter"
+        DragDrop.DragLeave="OnFileDropLeave"
+        DragDrop.DragOver="OnFileDropOver"
+        PointerPressed="OnPreviewMouseDown"
+        Closing="OnWindowClosing">
+    <Window.Styles>
+        <Style Selector="Button:disabled Image">
+            <Setter Property="Opacity" Value="0.5"/>
+        </Style>
+        <Style Selector="Label">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TabItem">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="Padding" Value="8,4"/>
+        </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+    </Window.Styles>
+    <DockPanel LastChildFill="True" Margin="0" Height="328" Width="540">
+        <Menu DockPanel.Dock="Top" x:Name="menu" BorderThickness="0,0,0,1" BorderBrush="#FF919395">
+            <Menu.Background>
+                <LinearGradientBrush EndPoint="50%,100%" StartPoint="50%,0%">
+                    <GradientStop Color="#FFECEEF1" Offset="0"/>
+                    <GradientStop Color="#FFD6D9DC" Offset="0.852"/>
+                    <GradientStop Color="#FFE6E8EB" Offset="1"/>
+                </LinearGradientBrush>
+            </Menu.Background>
+            <MenuItem Header="File">
+                <MenuItem Header="Launch Terraria" Click="OnLaunchTerraria">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/TerrariaIcon.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Open Terraria Folder" Click="OnOpenTerrariaFolder">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Browse.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator/>
+                <MenuItem Header="Exit" Click="OnExit">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Exit.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+            </MenuItem>
+            <MenuItem Header="Options">
+                <MenuItem x:Name="menuItemPremultiply" Header="Premultiply Alpha" ToggleType="CheckBox" Click="OnPremultiplyAlphaChecked">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Premultiply.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="menuItemCompressImages" Header="Compress Images" Click="OnCompressImagesChecked" ToggleType="CheckBox">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Compression.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="menuItemCompletionSound" Header="Completion Sound" Click="OnCompletionSoundChecked" ToggleType="CheckBox">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Sound.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Auto-Close">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/AutoClose.png"/>
+                    </MenuItem.Icon>
+                    <MenuItem x:Name="menuItemAutoCloseProgress" Header="Window Progress" Click="OnAutoCloseProgress" ToggleType="CheckBox">
+                        <MenuItem.Icon>
+                            <Image Width="16" Height="16" Source="/Resources/Icons/CloseProgress.png"/>
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="menuItemAutoCloseDropProgress" Header="File Drop Progress" Click="OnAutoCloseDropProgress" ToggleType="CheckBox">
+                        <MenuItem.Icon>
+                            <Image Width="16" Height="16" Source="/Resources/Icons/CloseDropProgress.png"/>
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="menuItemAutoCloseCmdProgress" Header="Cmd Line Progress" Click="OnAutoCloseCmdProgress" ToggleType="CheckBox">
+                        <MenuItem.Icon>
+                            <Image Width="16" Height="16" Source="/Resources/Icons/CloseCmdProgress.png"/>
+                        </MenuItem.Icon>
+                    </MenuItem>
+                </MenuItem>
+            </MenuItem>
+            <MenuItem Header="Help">
+                <MenuItem Header="About" Click="OnAbout">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/About.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Help" Click="OnHelp">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Help.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Credits" Click="OnCredits">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Credits.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="View on GitHub" Click="OnViewOnGitHub">
+                    <MenuItem.Icon>
+                        <Image Width="16" Height="16" Source="/Resources/Icons/Github.png"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+            </MenuItem>
+        </Menu>
+        <Grid>
+            <Grid RowDefinitions="Auto,Auto,*" Margin="20,8,20,0">
+                <Label Grid.Row="0" x:Name="label" Content="Terraria's Content Folder" Margin="0,0,0,4"/>
+                <Grid Grid.Row="1" ColumnDefinitions="*,31">
+                    <TextBox x:Name="textBoxTerrariaContent" Grid.Column="0" Height="24" VerticalAlignment="Center" IsTabStop="False" TextChanged="OnTerrariaContentChanged"/>
+                    <Button Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Width="23" Height="23" Padding="0" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnBrowseTerraria">
+                        <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                    </Button>
+                </Grid>
+                <TabControl Grid.Row="2" x:Name="tabControl" Margin="0,8,0,0" SelectionChanged="OnTabChanged" Padding="0">
+                    <TabItem Header="Extract" IsTabStop="False">
+                        <Grid Background="#FFF9F9F9" Margin="8" RowDefinitions="Auto,Auto,Auto,*,Auto">
+                            <Grid Grid.Row="0" ColumnDefinitions="Auto,10,110,*,Auto" Margin="0,2,0,4">
+                                <Label Grid.Column="0" Content="Extract Mode"/>
+                                <ComboBox Grid.Column="2" x:Name="comboBoxExtractMode" SelectedIndex="0" SelectionChanged="OnExtractModeChanged" IsTabStop="False" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="Folder"/>
+                                    <ComboBoxItem Content="File"/>
+                                </ComboBox>
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="buttonExtractUseTerraria" Content="Use Terraria" Width="100" Click="OnExtractUseTerraria" IsTabStop="False" Focusable="False"/>
+                                    <Button x:Name="buttonExtract" Content="Extract" Width="75" Click="OnExtract"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" x:Name="labelExtractInput" Content="Input Folder"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxExtractInput" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnExtractInputChanged"/>
+                                <Button Grid.Column="2" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnExtractChangeInput">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                            <Grid Grid.Row="2" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" x:Name="labelExtractOutput" Content="Output Folder"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxExtractOutput" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnExtractOutputChanged"/>
+                                <Button Grid.Column="2" x:Name="buttonExtractOutput" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnExtractChangeOutput">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox x:Name="checkBoxExtractImages" Content="Images" Margin="0,0,10,0" IsChecked="True" Click="OnExtractImagesChecked" IsTabStop="False"/>
+                                    <CheckBox x:Name="checkBoxExtractSounds" Content="Sounds" Margin="0,0,10,0" IsChecked="True" Click="OnExtractSoundsChecked" IsTabStop="False"/>
+                                    <CheckBox x:Name="checkBoxExtractFonts" Content="Fonts" Margin="0,0,10,0" IsChecked="True" Click="OnExtractFontsChecked" IsTabStop="False"/>
+                                    <CheckBox x:Name="checkBoxExtractWaveBank" Content="Wave Bank" IsChecked="True" Click="OnExtractWaveBankChecked" IsTabStop="False"/>
+                                </WrapPanel>
+                                <CheckBox Grid.Column="1" x:Name="checkBoxExtractUseInput" Content="Use Input as Output" Click="OnExtractUseInputChecked" IsTabStop="False"/>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Convert" IsTabStop="False">
+                        <Grid Background="#FFF9F9F9" Margin="8" RowDefinitions="Auto,Auto,Auto,*,Auto">
+                            <Grid Grid.Row="0" ColumnDefinitions="Auto,10,110,*,Auto" Margin="0,2,0,4">
+                                <Label Grid.Column="0" Content="Convert Mode"/>
+                                <ComboBox Grid.Column="2" x:Name="comboBoxConvertMode" SelectedIndex="0" SelectionChanged="OnConvertModeChanged" IsTabStop="False" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="Folder"/>
+                                    <ComboBoxItem Content="File"/>
+                                </ComboBox>
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="buttonConvertUseTerraria" Content="Use Terraria" Width="100" Click="OnConvertUseTerraria" IsTabStop="False" Focusable="False"/>
+                                    <Button x:Name="buttonConvert" Content="Convert" Width="75" Click="OnConvert"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" x:Name="labelConvertInput" Content="Input Folder"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxConvertInput" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnConvertInputChanged"/>
+                                <Button Grid.Column="2" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnConvertChangeInput">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                            <Grid Grid.Row="2" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" x:Name="labelConvertOutput" Content="Output Folder"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxConvertOutput" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnConvertOutputChanged"/>
+                                <Button Grid.Column="2" x:Name="buttonConvertOutput" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnConvertChangeOutput">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox x:Name="checkBoxConvertImages" Content="Images" Margin="0,0,10,0" IsChecked="True" Click="OnConvertImagesChecked" IsTabStop="False" Focusable="False"/>
+                                    <CheckBox x:Name="checkBoxConvertSounds" Content="Sounds" IsChecked="True" Click="OnConvertSoundsChecked" Focusable="False" IsTabStop="False"/>
+                                </WrapPanel>
+                                <CheckBox Grid.Column="1" x:Name="checkBoxConvertUseInput" Content="Use Input as Output" Click="OnConvertUseInputChecked" IsTabStop="False" Focusable="False"/>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Backup" IsTabStop="False">
+                        <Grid Background="#FFF9F9F9" Margin="8" RowDefinitions="Auto,Auto,Auto,*,Auto">
+                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,2,0,4">
+                                <Label Grid.Column="0" Content="Backup or Restore"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Use Terraria" Width="100" Click="OnBackupUseTerraria" Focusable="False" IsTabStop="False"/>
+                                    <Button Content="Restore" Width="75" Click="OnRestore"/>
+                                    <Button Content="Backup" Width="75" Click="OnBackup"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" Content="Content Folder"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxContent" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnContentChanged"/>
+                                <Button Grid.Column="2" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnBackupChangeContent">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                            <Grid Grid.Row="2" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" Content="Backup Folder"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxBackup" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnBackupChanged"/>
+                                <Button Grid.Column="2" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnBackupChangeBackup">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Script" IsTabStop="False">
+                        <Grid Background="#FFF9F9F9" Margin="8" RowDefinitions="Auto,Auto,*,Auto">
+                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,2,0,4">
+                                <Label Grid.Column="0" Content="Run an Extract, Convert, or Restore Script"/>
+                                <Button Grid.Column="1" x:Name="buttonScript" Content="Run Script" Width="75" Click="OnRunScript"/>
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnDefinitions="90,*,31" Margin="0,3,0,3">
+                                <Label Grid.Column="0" Content="Script File"/>
+                                <TextBox Grid.Column="1" x:Name="textBoxScript" Height="24" VerticalAlignment="Center" IsHitTestVisible="True" TextChanged="OnScriptChanged"/>
+                                <Button Grid.Column="2" Width="23" Height="23" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip.Tip="Browse" Focusable="False" IsTabStop="False" Click="OnChangeScript">
+                                    <Image Height="16" Width="16" Source="/Resources/Icons/Browse.png" IsHitTestVisible="False"/>
+                                </Button>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+            </Grid>
+            <Label x:Name="labelDrop" Margin="0" BorderBrush="#FF8C8E94" BorderThickness="0" Background="#CCF9F9F9" IsHitTestVisible="False" Content="Extract or Convert Files" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FontSize="16" IsVisible="False"/>
+        </Grid>
+    </DockPanel>
+</Window>

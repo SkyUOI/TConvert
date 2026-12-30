@@ -1,0 +1,35 @@
+<Window x:Class="TConvert.Windows.AboutWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About TConvert" Background="#FFF0F0F0" WindowStartupLocation="CenterOwner" CanResize="False" ShowInTaskbar="False" Icon="/Resources/Logo112.png" SizeToContent="WidthAndHeight">
+
+    <Grid x:Name="clientArea" Width="384" Height="270">
+        <Rectangle Fill="#FF72B8D8" HorizontalAlignment="Left" Height="103" Margin="-71,-16,0,0" VerticalAlignment="Top" Width="211" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+            <Rectangle.RenderTransform>
+                <RotateTransform Angle="-45"/>
+            </Rectangle.RenderTransform>
+        </Rectangle>
+        <Image HorizontalAlignment="Left" Height="112" Margin="10,13,0,0" VerticalAlignment="Top" Width="112" Source="/Resources/Logo112.png"/>
+        <Border Margin="138,10,10,0" VerticalAlignment="Top" BorderBrush="#FFA9B1B6" BorderThickness="1" CornerRadius="3" Height="128">
+            <Grid>
+                <TextBlock Text="Details" Margin="8,-9,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" Background="#FFF0F0F0" Padding="2,0"/>
+                <Label x:Name="labelVersion" Content="1.0.0.0" HorizontalAlignment="Left" Margin="78,26,0,0" VerticalAlignment="Top"/>
+                <Label x:Name="labelBuildDate" Content="" HorizontalAlignment="Left" Margin="78,52,0,0" VerticalAlignment="Top"/>
+                <Label HorizontalAlignment="Left" Margin="78,78,-4,0" VerticalAlignment="Top">
+                    <TextBlock Cursor="Arrow"><Run Text="Robert Jordan "/><Run Text=" "/><Run Text="trigger_death" FontSize="9" BaselineAlignment="Top"/></TextBlock>
+                </Label>
+                <Label Content="TConvert" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,6,0,0" Foreground="#FF0E6A9E" FontWeight="Bold"/>
+                <Label Content="Version:" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,26,0,0"/>
+                <Label Content="Build Date:" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,52,0,0"/>
+                <Label Content="Created By:" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,78,0,0"/>
+            </Grid>
+        </Border>
+        <Border Margin="10,143,10,40" BorderBrush="#FFA9B1B6" BorderThickness="1" CornerRadius="3">
+            <Grid>
+                <TextBlock Text="Description" Margin="8,-9,0,0" VerticalAlignment="Top" HorizontalAlignment="Left" Background="#FFF0F0F0" Padding="2,0"/>
+                <TextBlock x:Name="textBlockDescription" TextWrapping="Wrap" Text="A combination tool for managing Terraria content resources. Convert, extract, backup, and restore. The unofficial sequal to TExtract." Margin="8" Padding="4" VerticalAlignment="Top"/>
+            </Grid>
+        </Border>
+        <Button Content="Close" HorizontalAlignment="Right" Margin="0,0,10,10" VerticalAlignment="Bottom" Width="80" Click="OnClose"/>
+    </Grid>
+</Window>

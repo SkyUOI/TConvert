@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -75,9 +75,7 @@ namespace TConvert {
 		private static readonly Dictionary<ArgTypes, OptionInfo> Options = new Dictionary<ArgTypes, OptionInfo>() {
 			{ ArgTypes.Input,	new OptionInfo(ProcessInput, "Input", "Specify input files & folders.", "filepaths", "-i", "--input") },
 			{ ArgTypes.Output,	new OptionInfo(ProcessOutput, "Output", "Specify output files & folders.", "filepaths", "-o", "--output") },
-			#if !(CONSOLE)
 			{ ArgTypes.Console,	new OptionInfo(ProcessConsole, "Console", "Don't display a progress window.", null, "-C", "--Console") },
-			#endif
 			{ ArgTypes.Extract,	new OptionInfo(ProcessExtract, "Extract", "Sets the mode to extract.", null, "-e", "--extract") },
 			{ ArgTypes.Convert,	new OptionInfo(ProcessConvert, "Convert", "Sets the mode to convert.", null, "-c", "--convert") },
 			{ ArgTypes.Backup,	new OptionInfo(ProcessBackup, "Backup", "Sets the mode to backup.", null, "-b", "--backup") },
@@ -88,13 +86,11 @@ namespace TConvert {
 			//{ ArgTypes.Log,		new ArgInfo(ProcessLog, "Log", "Specify a log file path after this option.", "filename", "-l", "--log") },
 			{ ArgTypes.Silent,	new OptionInfo(ProcessSilent, "Silent", "No console output will be produced.", null, "-s", "--silent") },
 			
-			#if !(CONSOLE)
 			{ ArgTypes.AutoClose,new OptionInfo(ProcessAutoClose, "Auto-Close", "Auto-closes the progress window when done.", null, "-a", "--auto-close") },
 			{ ArgTypes.KeepOpen,new OptionInfo(ProcessKeepOpen, "Keep Open", "Keeps open the progress window when done.", null, "-k", "--keep-open") },
 
 			//{ ArgTypes.AutoCloseDef,new OptionInfo(ProcessAutoCloseDefault, "Auto-Close Default", "Sets the default close setting to auto-close.", null, "-ad", "--auto-close-def") },
 			//{ ArgTypes.KeepOpenDef,new OptionInfo(ProcessKeepOpenDefault, "Keep Open Default", "Sets the default close setting to keep open.", null, "-kd", "--keep-open-def") }
-			#endif
 			
 			{ ArgTypes.Compress,new OptionInfo(ProcessCompress, "Compress", "Images will be compressed.", null, "-ic", "--compress") },
 			{ ArgTypes.DontCompress,new OptionInfo(ProcessDontCompress, "Don't Compress", "Images will not be compressed.", null, "-dc", "--dont-compress") },
@@ -134,6 +130,10 @@ namespace TConvert {
 		private static bool sound = Settings.Default.CompletionSound;
 		/**<summary>True if in console-only mode.</summary>*/
 		private static bool console = false;
+		/**<summary>True if the GUI should be started to run pending command line work.</summary>*/
+		private static bool pendingGui = false;
+		/**<summary>Gets whether a GUI progress window should be started.</summary>*/
+		public static bool HasPendingGuiWork => pendingGui;
 		/**<summary>The list of lines ready to be written to the console.</summary>*/
 		private static List<KeyValuePair<ConsoleColor, string>> log = new List<KeyValuePair<ConsoleColor, string>>();
 		/**<summary>Gets the name of the executable.</summary>*/
@@ -179,9 +179,6 @@ namespace TConvert {
 		}
 		/**<summary>Writes the log to the console.</summary>*/
 		private static void WriteLog() {
-			#if !(CONSOLE)
-			Console.WriteLine();
-			#endif
 			ConsoleColor oldColor = Console.ForegroundColor;
 			foreach (var line in log) {
 				if (Console.ForegroundColor != line.Key)
@@ -195,8 +192,9 @@ namespace TConvert {
 		//=========== PARSING ============
 		#region Parsing
 
-		/**<summary>Parses the command line arguments. This is basically the console entry point.</summary>*/
-		public static void ParseCommand(string[] args) {
+		/**<summary>Runs the command line and returns the process exit code.</summary>*/
+		public static int Run(string[] args) {
+			ResetState();
 			Log(ConsoleColor.White, "Starting TConvert...");
 			for (int i = 0; i < args.Length && !error; i++) {
 				ArgTypes argType = ParseArgument(args[i]);
@@ -218,7 +216,26 @@ namespace TConvert {
 			else if (!silent) {
 				WriteLog();
 			}
-			Environment.ExitCode = (error ? 1 : 0);
+			return (error ? 1 : 0);
+		}
+		/**<summary>Resets command line state for a new invocation.</summary>*/
+		private static void ResetState() {
+			passedArgs = ArgTypes.None;
+			lastArg = ArgTypes.None;
+			argMode = ArgTypes.None;
+			processMode = ProcessModes.Any;
+			inputs.Clear();
+			outputs.Clear();
+			error = false;
+			logFile = null;
+			silent = false;
+			autoClose = Settings.Default.AutoCloseCmdProgress;
+			compress = Settings.Default.CompressImages && XCompress.IsAvailable;
+			premultiply = Settings.Default.PremultiplyAlpha;
+			sound = Settings.Default.CompletionSound;
+			console = false;
+			pendingGui = false;
+			log.Clear();
 		}
 		/**<summary>Parses an argument.</summary>*/
 		private static ArgTypes ParseArgument(string arg) {
@@ -321,33 +338,35 @@ namespace TConvert {
 			if (!silent)
 				WriteLog();
 			if (!error && inputs.Count > 0) {
-				#if !(CONSOLE)
-				if (!console) {
-					App app = new App();
-					app.InitializeComponent();
-					app.Run();
+				if (!console && CanUseGui()) {
+					// Program.Main will start Avalonia and call ProcessFiles().
+					pendingGui = true;
 				}
-				else
-				#endif
-				{
-					ProcessFiles();
+				else {
+					ProcessFilesConsole();
 				}
 			}
 		}
-		/**<summary>Processes the files when ready.</summary>*/
+		/**<summary>Checks whether a graphical progress window can be displayed.</summary>*/
+		private static bool CanUseGui() {
+			if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+				return true;
+			return !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) ||
+				!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+		}
+		/**<summary>Processes the files with the GUI progress window.</summary>*/
 		public static void ProcessFiles() {
 			Thread thread = new Thread(() => {
 				Processing.ProcessFiles(processMode, inputs.ToArray(), outputs.ToArray());
 			});
-			#if !(CONSOLE)
-			if (!console) {
-				Processing.StartProgressThread(null, "Processing Files...", autoClose, compress, sound, premultiply, thread);
-			}
-			else
-			#endif
-			{
-				Processing.StartConsoleThread("Processing Files...", silent, compress, sound, premultiply, thread);
-			}
+			Processing.StartProgressThread(null, "Processing Files...", autoClose, compress, sound, premultiply, thread);
+		}
+		/**<summary>Processes the files with console progress output.</summary>*/
+		private static void ProcessFilesConsole() {
+			Thread thread = new Thread(() => {
+				Processing.ProcessFiles(processMode, inputs.ToArray(), outputs.ToArray());
+			});
+			Processing.StartConsoleThread("Processing Files...", silent, compress, sound, premultiply, thread);
 		}
 
 		#endregion
@@ -407,6 +426,13 @@ namespace TConvert {
 				case ArgTypes.Log:
 					logFile = arg;
 					break;
+				case ArgTypes.Extract:
+				case ArgTypes.Convert:
+				case ArgTypes.Backup:
+				case ArgTypes.Restore:
+				case ArgTypes.Script:
+					inputs.Add(arg);
+					break;
 				default:
 					LogError("Invalid option: " + arg);
 					break;
@@ -440,7 +466,7 @@ namespace TConvert {
 				LogOptionAlreadySpecified(ArgTypes.Backup);
 			if (argMode != ArgTypes.None && argMode != ArgTypes.Backup)
 				LogModeAlreadySpecified(ArgTypes.Backup);
-			processMode = ProcessModes.Convert;
+			processMode = ProcessModes.Backup;
 		}
 		/**<summary>Processes the Restore mode option.</summary>*/
 		private static void ProcessRestore() {

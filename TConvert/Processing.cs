@@ -1,23 +1,21 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Media;
 using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Shell;
-using System.Windows.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 using System.Xml;
 using TConvert.Convert;
 using TConvert.Extract;
 using TConvert.Util;
-#if !(CONSOLE)
 using TConvert.Windows;
-#endif
 
 namespace TConvert {
 	/**<summary>A log error.</summary>*/
@@ -130,11 +128,13 @@ namespace TConvert {
 		//--------------------------------
 		#region Window Only
 
-#if !(CONSOLE)
 		private static ProgressWindow progressWindow;
 		private static bool autoCloseProgress;
 		private static bool console = false;
-#endif
+		/**<summary>True if the current operation has been canceled.</summary>*/
+		public static volatile bool CancelRequested = false;
+		/**<summary>The last message written to a redirected console.</summary>*/
+		private static string lastConsoleMessage = null;
 
 		#endregion
 		//--------------------------------
@@ -142,14 +142,15 @@ namespace TConvert {
 		//=========== STARTING ===========
 		#region Starting
 
-#if !(CONSOLE)
 		/**<summary>Starts a progress window processing thread.</summary>*/
 		public static void StartProgressThread(Window owner, string message, bool autoClose, bool compress, bool sound, bool premultiply, Thread thread) {
 			console = false;
+			CancelRequested = false;
 			compressImages = compress;
 			premultiplyAlpha = premultiply;
 			completionSound = sound;
 			lastUpdate = DateTime.MinValue;
+			lastConsoleMessage = null;
 			autoCloseProgress = autoClose;
 			filesCompleted = 0;
 			totalFiles = 0;
@@ -157,44 +158,44 @@ namespace TConvert {
 			progressWindow = new ProgressWindow(thread, OnProgressCancel);
 			if (owner != null) {
 				progressWindow.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-				progressWindow.Owner = owner;
+				_ = progressWindow.ShowDialog(owner);
 			}
-			if (Application.Current.MainWindow == null)
-				Application.Current.MainWindow = progressWindow;
-			// Prevent Explorer from freazing until the progress window is closed
-			Thread showThread = new Thread(() => {
-				Application.Current.Dispatcher.Invoke(() => {
-					progressWindow.ShowDialog();
-				});
-			});
-			showThread.Start();
+			else if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+				// Shown by the Avalonia lifetime as the main window during startup.
+				desktop.MainWindow = progressWindow;
+			}
+			else {
+				progressWindow.Show();
+			}
 		}
-#endif
 		/**<summary>Starts a console processing thread.</summary>*/
 		public static void StartConsoleThread(string message, bool silent, bool compress, bool sound, bool premultiply, Thread thread) {
-			#if !(CONSOLE)
 			console = true;
-			#endif
+			CancelRequested = false;
 			compressImages = compress;
 			premultiplyAlpha = premultiply;
 			completionSound = sound;
 			Processing.silent = silent;
 			startTime = DateTime.Now;
 			lastUpdate = DateTime.MinValue;
+			lastConsoleMessage = null;
 			filesCompleted = 0;
 			totalFiles = 0;
 			errorLog.Clear();
-			consoleX = Console.CursorLeft;
-			consoleY = Console.CursorTop;
+			try {
+				consoleX = Console.CursorLeft;
+				consoleY = Console.CursorTop;
+			}
+			catch {
+				consoleX = 0;
+				consoleY = 0;
+			}
 			WriteTimeAndPercentage(message);
 			thread.Start();
 			// Wait for the thread to finish
 			thread.Join();
 			if (!silent)
 				Console.WriteLine();
-			#if !(CONSOLE)
-			Console.Write("Press enter to continue...");
-			#endif
 		}
 
 		#endregion
@@ -203,94 +204,102 @@ namespace TConvert {
 
 		/**<summary>Updates the progress on the console.</summary>*/
 		private static void WriteTimeAndPercentage(string message, bool finished = false) {
-			if (!silent) {
+			if (silent)
+				return;
+			string timeStr = (finished ? "Total " : "");
+			timeStr += "Time: " + (DateTime.Now - startTime).ToString(@"m\:ss");
+			timeStr += " (" + (int)(totalFiles == 0 ? 0 : ((double)filesCompleted / totalFiles * 100)) + "%)";
+			timeStr += "      ";
+			try {
+				if (Console.IsOutputRedirected) {
+					if (finished || message != lastConsoleMessage) {
+						Console.WriteLine(timeStr);
+						Console.WriteLine(message);
+						lastConsoleMessage = message;
+					}
+					return;
+				}
 				// Prepare to overwrite the leftover message
 				int oldX = Console.CursorLeft;
 				int oldY = Console.CursorTop;
 				int oldXY = oldY * Console.BufferWidth + oldX;
-				if (!Console.IsOutputRedirected) {
-					Console.SetCursorPosition(consoleX, consoleY);
-				}
-
-				string timeStr = (finished ? "Total " : "");
-				timeStr += "Time: " + (DateTime.Now - startTime).ToString(@"m\:ss");
-				timeStr += " (" + (int)(totalFiles == 0 ? 0 : ((double)filesCompleted / totalFiles * 100)) + "%)";
-				timeStr += "      ";
+				Console.SetCursorPosition(consoleX, consoleY);
 				Console.WriteLine(timeStr);
 				Console.Write(message);
-
 				// Overwrite the leftover message
-				if (!Console.IsOutputRedirected) {
-					int newX = Console.CursorLeft;
-					int newY = Console.CursorTop;
-					int newXY = newY * Console.BufferWidth + newX;
-					if (newXY < oldXY) {
-						Console.Write(new string(' ',
-							(oldY - newY) * Console.BufferWidth + (oldX - newX)
-						));
-					}
+				int newX = Console.CursorLeft;
+				int newY = Console.CursorTop;
+				int newXY = newY * Console.BufferWidth + newX;
+				if (newXY < oldXY) {
+					Console.Write(new string(' ',
+						(oldY - newY) * Console.BufferWidth + (oldX - newX)
+					));
 				}
+			}
+			catch {
+				Console.WriteLine(timeStr);
+				Console.WriteLine(message);
 			}
 		}
 		/**<summary>Called when the progress window is canceled.</summary>*/
 		private static void OnProgressCancel() {
-			Directory.SetCurrentDirectory(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
+			CancelRequested = true;
+			progressWindow = null;
+			try {
+				Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+			}
+			catch { }
 			ErrorLogger.Close();
 			if (errorLog.Count > 0) {
-				#if !(CONSOLE)
-				progressWindow = null;
-				#endif
 				ShowErrorLog();
 				errorLog.Clear();
 			}
 		}
 		/**<summary>Called to update the progress with a message.</summary>*/
 		public static void UpdateProgress(string message, bool forceUpdate = false) {
-			#if !(CONSOLE)
-			if (progressWindow != null) {
-				if (lastUpdate + UpdateSpan < DateTime.Now || forceUpdate) {
-					progressWindow.Dispatcher.Invoke(() => {
-						progressWindow.Update(message, totalFiles == 0 ? 0 : ((double)filesCompleted / totalFiles));
+			if (lastUpdate + UpdateSpan < DateTime.Now || forceUpdate) {
+				if (progressWindow != null) {
+					ProgressWindow window = progressWindow;
+					double progress = totalFiles == 0 ? 0 : ((double)filesCompleted / totalFiles);
+					Dispatcher.UIThread.Post(() => {
+						window.Update(message, progress);
 					});
-					lastUpdate = DateTime.Now;
 				}
-			}
-			else if (console)
-			#endif
-			{
-				if (lastUpdate + UpdateSpan < DateTime.Now || forceUpdate) {
+				else if (console) {
 					WriteTimeAndPercentage(message);
-					lastUpdate = DateTime.Now;
 				}
+				lastUpdate = DateTime.Now;
 			}
 		}
 		/**<summary>Called to finish the progress with a message.</summary>*/
 		public static void FinishProgress(string message) {
-			Directory.SetCurrentDirectory(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
-			#if !(CONSOLE)
-			if (progressWindow != null) {
-				progressWindow.Dispatcher.Invoke(() => {
-					progressWindow.Finish(message, errorLog.Count > 0);
-				});
-				ErrorLogger.Close();
-				if (errorLog.Count > 0) {
-					if (completionSound)
-						SystemSounds.Exclamation.Play();
-					ShowErrorLog();
-					errorLog.Clear();
-				}
-				else if (completionSound) {
-					SystemSounds.Asterisk.Play();
-				}
-				if (autoCloseProgress) {
-					progressWindow.Dispatcher.Invoke(() => {
-						progressWindow.Close();
-					});
-				}
+			try {
+				Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 			}
-			else if (console)
-			#endif
-			{
+			catch { }
+			if (progressWindow != null) {
+				ProgressWindow window = progressWindow;
+				bool hasErrors = errorLog.Count > 0;
+				LogError[] errors = hasErrors ? errorLog.ToArray() : null;
+				if (hasErrors)
+					errorLog.Clear();
+				ErrorLogger.Close();
+				if (completionSound)
+					PlatformSound.PlayCompletion(hasErrors);
+				if (autoCloseProgress)
+					progressWindow = null;
+				Dispatcher.UIThread.Post(async () => {
+					if (window.IsVisible)
+						window.Finish(message, hasErrors);
+					if (hasErrors) {
+						Window owner = autoCloseProgress ? null : window;
+						await ErrorLogWindow.ShowAsync(owner, errors);
+					}
+					if (autoCloseProgress)
+						window.Close();
+				});
+			}
+			else if (console) {
 				WriteTimeAndPercentage(message);
 				ErrorLogger.Close();
 				if (errorLog.Count > 0) {
@@ -301,29 +310,19 @@ namespace TConvert {
 		}
 		/**<summary>Shows the error log if necissary.</summary>*/
 		public static void ShowErrorLog() {
-			#if !(CONSOLE)
 			if (!console) {
-				App.Current.Dispatcher.Invoke(() => {
-					DispatcherObject dispatcher;
-					Window window = null;
-					if (progressWindow != null && !autoCloseProgress) {
-						window = progressWindow;
-						dispatcher = window;
-					}
-					else if (App.Current.MainWindow != null) {
-						window = App.Current.MainWindow;
-						dispatcher = window;
-					}
-					else {
-						dispatcher = Application.Current;
-					}
-					ErrorLogWindow.Show(window, errorLog.ToArray());
-					errorLog.Clear();
-				});
+				LogError[] errors = errorLog.ToArray();
+				errorLog.Clear();
+				Window owner = null;
+				if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
+					if (progressWindow != null && !autoCloseProgress)
+						owner = progressWindow;
+					else
+						owner = desktop.MainWindow;
+				}
+				ShowErrorLogUI(owner, errors);
 			}
-			else
-			#endif
-			{
+			else {
 				if (!silent) {
 					ConsoleColor oldColor = Console.ForegroundColor;
 					Console.ForegroundColor = ConsoleColor.Red;
@@ -331,6 +330,14 @@ namespace TConvert {
 					Console.ForegroundColor = oldColor;
 				}
 			}
+		}
+		/**<summary>Shows the error log window on the UI thread.</summary>*/
+		private static void ShowErrorLogUI(Window owner, LogError[] errors) {
+			if (errors == null || errors.Length == 0)
+				return;
+			Dispatcher.UIThread.Post(() => {
+				_ = ErrorLogWindow.ShowAsync(owner, errors);
+			});
 		}
 		/**<summary>Logs an error.</summary>*/
 		public static void LogError(string message, string reason = "") {
@@ -395,6 +402,7 @@ namespace TConvert {
 			if (convertFiles.Length != 0)
 				ConvertDropFiles(convertFiles);
 			foreach (Script script in scripts) {
+				if (CancelRequested) break;
 				RunScript(script, false);
 			}
 			FinishProgress("Finished Processing Files");
@@ -465,9 +473,11 @@ namespace TConvert {
 				totalFiles += extractFiles.Count + convertFiles.Count;
 
 				foreach (var pair in extractFiles) {
+					if (CancelRequested) break;
 					ExtractFile2(pair.Input, pair.Output);
 				}
 				foreach (var pair in convertFiles) {
+					if (CancelRequested) break;
 					ConvertFile2(pair.Input, pair.Output, compressImages);
 				}
 				foreach (Script script in scripts) {
@@ -476,11 +486,13 @@ namespace TConvert {
 			}
 			else if (mode == ProcessModes.Backup) {
 				foreach (var pair in files) {
+					if (CancelRequested) break;
 					BackupFile2(pair.Input, pair.Output);
 				}
 			}
 			else if (mode == ProcessModes.Restore) {
 				foreach (var pair in files) {
+					if (CancelRequested) break;
 					RestoreFile2(pair.Input, pair.Output);
 				}
 			}
@@ -499,6 +511,7 @@ namespace TConvert {
 
 			int extractCount = 0;
 			foreach (string inputFile in files) {
+				if (CancelRequested) break;
 				if (ExtractFile(inputFile, inputDirectory, outputDirectory, includeImages, includeSounds, includeFonts, includeWaveBank))
 					extractCount++;
 			}
@@ -558,7 +571,6 @@ namespace TConvert {
 			catch (XnbException ex) {
 				LogError("Extracting: " + inputFile, "Xnb error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Extracting: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -600,7 +612,6 @@ namespace TConvert {
 			catch (XnbException ex) {
 				LogError("Extracting: " + inputFile, "Xnb error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Extracting: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -620,6 +631,7 @@ namespace TConvert {
 
 			int convertCount = 0;
 			foreach (string inputFile in files) {
+				if (CancelRequested) break;
 				if (ConvertFile(inputFile, inputDirectory, outputDirectory, includeImages, includeSounds))
 					convertCount++;
 			}
@@ -682,7 +694,6 @@ namespace TConvert {
 			catch (WavException ex) {
 				LogError("Converting: " + inputFile, "Wav error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Converting: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -727,7 +738,6 @@ namespace TConvert {
 			catch (WavException ex) {
 				LogError("Converting: " + inputFile, "Wav error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Converting: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -774,6 +784,7 @@ namespace TConvert {
 				string[] backupFiles = Helpers.FindAllFiles(backup.Input);
 
 				foreach (string inputFile in backupFiles) {
+					if (CancelRequested) break;
 					if (BackupFile(inputFile, backup.Input, backup.Output))
 						backupCount++;
 				}
@@ -788,6 +799,7 @@ namespace TConvert {
 				string[] restoreFiles = Helpers.FindAllFiles(restore.Input);
 				
 				foreach (string inputFile in restoreFiles) {
+					if (CancelRequested) break;
 					if (RestoreFile(inputFile, restore.Input, restore.Output))
 						restoreCount++;
 				}
@@ -795,12 +807,14 @@ namespace TConvert {
 
 			int extractCount = 0;
 			foreach (PathPair file in script.Extracts) {
+				if (CancelRequested) break;
 				if (ExtractFile2(file.Input, file.Output))
 					extractCount++;
 			}
 
 			int convertCount = 0;
 			foreach (PathPair file in script.Converts) {
+				if (CancelRequested) break;
 				if (ConvertFile2(file.Input, file.Output, file.Compress))
 					convertCount++;
 			}
@@ -833,7 +847,6 @@ namespace TConvert {
 			try {
 				Directory.SetCurrentDirectory(Path.GetDirectoryName(inputScript));
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Setting working directory failed", ex.Message);
@@ -869,7 +882,6 @@ namespace TConvert {
 				FinishProgress("Finished Script");
 				return null;
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Reading Script: " + inputScript, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -1179,6 +1191,7 @@ namespace TConvert {
 			totalFiles = files.Length;
 
 			foreach (string inputFile in files) {
+				if (CancelRequested) break;
 				BackupFile(inputFile, inputDirectory, outputDirectory);
 			}
 
@@ -1191,6 +1204,7 @@ namespace TConvert {
 
 			int restoreCount = 0;
 			foreach (string inputFile in files) {
+				if (CancelRequested) break;
 				if (RestoreFile(inputFile, inputDirectory, outputDirectory))
 					restoreCount++;
 			}
@@ -1220,7 +1234,6 @@ namespace TConvert {
 			catch (IOException ex) {
 				LogError("Backing up: " + inputFile, "IO error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Backing up: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -1250,7 +1263,6 @@ namespace TConvert {
 			catch (IOException ex) {
 				LogError("Backing up: " + inputFile, "IO error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Backing up: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -1289,7 +1301,6 @@ namespace TConvert {
 			catch (IOException ex) {
 				LogError("Restoring: " + inputFile, "IO error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Restoring: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");
@@ -1327,7 +1338,6 @@ namespace TConvert {
 			catch (IOException ex) {
 				LogError("Restoring: " + inputFile, "IO error (" + ex.Message + ")");
 			}
-			catch (ThreadAbortException) { }
 			catch (ThreadInterruptedException) { }
 			catch (Exception ex) {
 				LogError("Restoring: " + inputFile, ex.GetType().ToString().Split('.').Last() + " (" + ex.Message + ")");

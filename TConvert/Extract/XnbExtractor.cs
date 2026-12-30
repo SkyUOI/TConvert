@@ -1,5 +1,4 @@
-﻿
-/*
+﻿/*
  * Implementation of LZX decoding,
  * a java port of LzxDecoder.cs from MonoGame 
  */
@@ -45,14 +44,10 @@
  * http://http://www.cabextract.org.uk/
  */
 using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Tasks;
+using SkiaSharp;
 using TConvert.Util;
 
 namespace TConvert.Extract {
@@ -157,8 +152,10 @@ namespace TConvert.Extract {
 							outputFile = Path.ChangeExtension(outputFile, ".png");
 						}
 
-						Bitmap bmp = ReadTexture2D(reader);
-						bmp.Save(outputFile, ImageFormat.Png);
+						using (SKBitmap bmp = ReadTexture2D(reader)) {
+							SavePng(bmp, outputFile);
+						}
+						reader.Close();
 						return true;
 					}
 				case "Microsoft.Xna.Framework.Content.SoundEffectReader": {
@@ -192,29 +189,27 @@ namespace TConvert.Extract {
 
 						// Note that the samples are written directly from the source buffer
 
-						FileStream stream = new FileStream(outputFile, FileMode.OpenOrCreate);
-						BinaryWriter writer = new BinaryWriter(stream);
-						stream.SetLength(0);
+						using (FileStream stream = new FileStream(outputFile, FileMode.Create)) {
+							using (BinaryWriter writer = new BinaryWriter(stream)) {
+								// Write header
+								writer.Write(Encoding.UTF8.GetBytes("RIFF"));
+								writer.Write(dataChunkSize + 36);
+								writer.Write(Encoding.UTF8.GetBytes("WAVE"));
+								writer.Write(Encoding.UTF8.GetBytes("fmt "));
+								writer.Write((int)16);
+								writer.Write((short)1);
+								writer.Write((short)channels);
+								writer.Write(samplesPerSecond);
+								writer.Write(averageBytesPerSecond);
+								writer.Write((short)blockAlign);
+								writer.Write((short)bitsPerSample);
+								writer.Write(Encoding.UTF8.GetBytes("data"));
+								writer.Write(dataChunkSize);
 
-						// Write header
-						writer.Write(Encoding.UTF8.GetBytes("RIFF"));
-						writer.Write(dataChunkSize + 36);
-						writer.Write(Encoding.UTF8.GetBytes("WAVE"));
-						writer.Write(Encoding.UTF8.GetBytes("fmt "));
-						writer.Write((int)16);
-						writer.Write((short)1);
-						writer.Write((short)channels);
-						writer.Write(samplesPerSecond);
-						writer.Write(averageBytesPerSecond);
-						writer.Write((short)blockAlign);
-						writer.Write((short)bitsPerSample);
-						writer.Write(Encoding.UTF8.GetBytes("data"));
-						writer.Write(dataChunkSize);
-
-						// Write samples
-						writer.Write(reader.ReadBytes(dataChunkSize), 0, dataChunkSize);
-
-						writer.Close();
+								// Write samples
+								writer.Write(reader.ReadBytes(dataChunkSize), 0, dataChunkSize);
+							}
+						}
 						reader.Close();
 						return true;
 					}
@@ -233,12 +228,13 @@ namespace TConvert.Extract {
 						int numPages = reader.ReadInt32();
 						for (int i = 0; i < numPages; i++) {
 							string newOutputFile = Path.Combine(Path.GetDirectoryName(outputFile),
-						Path.GetFileNameWithoutExtension(outputFile) +
-						"_" + i + Path.GetExtension(outputFile));
+								Path.GetFileNameWithoutExtension(outputFile) +
+								"_" + i + Path.GetExtension(outputFile));
 
 							reader.Read7BitEncodedInt();
-							Bitmap bmp = ReadTexture2D(reader);
-							bmp.Save(newOutputFile, ImageFormat.Png);
+							using (SKBitmap bmp = ReadTexture2D(reader)) {
+								SavePng(bmp, newOutputFile);
+							}
 
 							SkipList(reader, 16); // List<Rectangle>
 							SkipList(reader, 16); // List<Rectangle>
@@ -259,8 +255,9 @@ namespace TConvert.Extract {
 						}
 
 						reader.Read7BitEncodedInt();
-						Bitmap bmp = ReadTexture2D(reader);
-						bmp.Save(outputFile, ImageFormat.Png);
+						using (SKBitmap bmp = ReadTexture2D(reader)) {
+							SavePng(bmp, outputFile);
+						}
 
 						// Skip the rest of the data. It's not needed.
 
@@ -276,7 +273,7 @@ namespace TConvert.Extract {
 		}
 
 		/**<summary>Reads an Xnb Texture2D.</summary>*/
-		private static Bitmap ReadTexture2D(BinaryReader reader) {
+		private static SKBitmap ReadTexture2D(BinaryReader reader) {
 			int surfaceFormat = reader.ReadInt32();
 			int width = reader.ReadInt32();
 			int height = reader.ReadInt32();
@@ -309,19 +306,15 @@ namespace TConvert.Extract {
 				}
 			}
 
-			// Swap R and B channels
-			for (int j = 0; j < width * height; j++) {
-				byte swap = source[j * 4 + 0];
-				source[j * 4 + 0] = source[j * 4 + 2];
-				source[j * 4 + 2] = swap;
-			}
+			int expectedSize = width * height * 4;
+			if (source.Length < expectedSize)
+				throw new XnbException("Texture data is smaller than expected (" + source.Length + " < " + expectedSize + ").");
 
-			// Write to the bitmap
-			Bitmap bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-			BitmapData bmpData = bmp.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-			IntPtr data = bmpData.Scan0;
-			Marshal.Copy(source, 0, data, source.Length);
-			bmp.UnlockBits(bmpData);
+			// XNB textures are stored in R, G, B, A byte order. SkiaSharp's
+			// Rgba8888 format uses the same byte order, so no channel swap is needed.
+			SKImageInfo info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+			SKBitmap bmp = new SKBitmap(info);
+			Marshal.Copy(source, 0, bmp.GetPixels(), expectedSize);
 
 			// Skip the rest of the mips
 			for (int i = 1; i < mipCount; i++) {
@@ -330,6 +323,18 @@ namespace TConvert.Extract {
 			}
 
 			return bmp;
+		}
+		/**<summary>Encodes a bitmap as a PNG file.</summary>*/
+		private static void SavePng(SKBitmap bmp, string outputFile) {
+			using (SKPixmap pixmap = bmp.PeekPixels()) {
+				using (SKData data = pixmap.Encode(SKEncodedImageFormat.Png, 100)) {
+					if (data == null)
+						throw new XnbException("Failed to encode PNG file: " + Path.GetFileName(outputFile) + ".");
+					using (FileStream stream = new FileStream(outputFile, FileMode.Create, FileAccess.Write)) {
+						data.SaveTo(stream);
+					}
+				}
+			}
 		}
 		/**<summary>Skips an Xnb list object.</summary>*/
 		private static void SkipList(BinaryReader reader, int objSize) {

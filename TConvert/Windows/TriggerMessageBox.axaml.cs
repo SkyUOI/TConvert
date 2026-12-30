@@ -1,9 +1,11 @@
-﻿using System;
-using System.Media;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media.Imaging;
+using System;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using TConvert.Util;
 
 namespace TConvert.Windows {
 	/**<summary>The different types of icons available for message boxes.</summary>*/
@@ -16,6 +18,21 @@ namespace TConvert.Windows {
 		Warning,
 		/**<summary>A red (!) icon.</summary>*/
 		Error
+	}
+	/**<summary>The buttons shown in a trigger message box.</summary>*/
+	public enum MessageBoxButton {
+		OK,
+		OKCancel,
+		YesNo,
+		YesNoCancel
+	}
+	/**<summary>The result returned by a trigger message box.</summary>*/
+	public enum MessageBoxResult {
+		None,
+		OK,
+		Cancel,
+		Yes,
+		No
 	}
 
 	/**<summary>A custom message box that doesn't look like shite.</summary>*/
@@ -36,6 +53,8 @@ namespace TConvert.Windows {
 		//========= CONSTRUCTORS =========
 		#region Constructors
 
+		/**<summary>Constructs an empty message box for the XAML loader.</summary>*/
+		public TriggerMessageBox() : this(MessageIcon.Info, "", "", MessageBoxButton.OK) { }
 		/**<summary>Constructs and sets up the message box.</summary>*/
 		private TriggerMessageBox(MessageIcon icon, string title, string message, MessageBoxButton buttons, string buttonName1 = null, string buttonName2 = null, string buttonName3 = null) {
 			InitializeComponent();
@@ -44,46 +63,37 @@ namespace TConvert.Windows {
 			this.minWidth = 280;
 
 			#region Load Message Icons
+			string iconUri;
 			switch (icon) {
-			case MessageIcon.Info:
-				this.Icon = new BitmapImage(new Uri("pack://application:,,,/Resources/Icons/InfoIcon.png"));
-				break;
-			case MessageIcon.Question:
-				this.Icon = new BitmapImage(new Uri("pack://application:,,,/Resources/Icons/QuestionIcon.png"));
-				break;
-			case MessageIcon.Warning:
-				this.Icon = new BitmapImage(new Uri("pack://application:,,,/Resources/Icons/WarningIcon.png"));
-				break;
-			case MessageIcon.Error:
-				this.Icon = new BitmapImage(new Uri("pack://application:,,,/Resources/Icons/ErrorIcon.png"));
-				break;
+			case MessageIcon.Info: iconUri = "avares://TConvert/Resources/Icons/InfoIcon.png"; break;
+			case MessageIcon.Question: iconUri = "avares://TConvert/Resources/Icons/QuestionIcon.png"; break;
+			case MessageIcon.Warning: iconUri = "avares://TConvert/Resources/Icons/WarningIcon.png"; break;
+			default: iconUri = "avares://TConvert/Resources/Icons/ErrorIcon.png"; break;
 			}
+			try {
+				this.Icon = new WindowIcon(AssetLoader.Open(new Uri(iconUri)));
+			}
+			catch { }
 			#endregion
 
 			// Setup the buttons
 			switch (buttons) {
-			#region MessageBoxButton.OK
 			case MessageBoxButton.OK:
-				button1.IsDefault = true;
 				button1.Content = "OK";
 				button1.Tag = MessageBoxResult.OK;
-				button2.Visibility = Visibility.Collapsed;
-				button3.Visibility = Visibility.Collapsed;
+				button2.IsVisible = false;
+				button3.IsVisible = false;
 				minWidth -= 85 * 2;
 				result = MessageBoxResult.OK;
 				if (buttonName1 != null)
 					button1.Content = buttonName1;
 				break;
-			#endregion
-			#region MessageBoxButton.OKCancel
 			case MessageBoxButton.OKCancel:
-				button1.IsDefault = true;
 				button1.Content = "OK";
 				button1.Tag = MessageBoxResult.OK;
-				button2.IsCancel = true;
 				button2.Content = "Cancel";
 				button2.Tag = MessageBoxResult.Cancel;
-				button3.Visibility = Visibility.Collapsed;
+				button3.IsVisible = false;
 				minWidth -= 85;
 				result = MessageBoxResult.Cancel;
 				if (buttonName1 != null)
@@ -91,16 +101,12 @@ namespace TConvert.Windows {
 				if (buttonName2 != null)
 					button2.Content = buttonName2;
 				break;
-			#endregion
-			#region MessageBoxButton.YesNo
 			case MessageBoxButton.YesNo:
-				button1.IsDefault = true;
 				button1.Content = "Yes";
 				button1.Tag = MessageBoxResult.Yes;
-				button2.IsCancel = true;
 				button2.Content = "No";
 				button2.Tag = MessageBoxResult.No;
-				button3.Visibility = Visibility.Collapsed;
+				button3.IsVisible = false;
 				minWidth -= 85;
 				result = MessageBoxResult.No;
 				if (buttonName1 != null)
@@ -108,15 +114,11 @@ namespace TConvert.Windows {
 				if (buttonName2 != null)
 					button2.Content = buttonName2;
 				break;
-			#endregion
-			#region MessageBoxButton.YesNoCancel
 			case MessageBoxButton.YesNoCancel:
-				button1.IsDefault = true;
 				button1.Content = "Yes";
 				button1.Tag = MessageBoxResult.Yes;
 				button2.Content = "No";
 				button2.Tag = MessageBoxResult.No;
-				button3.IsCancel = true;
 				button3.Content = "Cancel";
 				button3.Tag = MessageBoxResult.Cancel;
 				result = MessageBoxResult.Cancel;
@@ -127,7 +129,6 @@ namespace TConvert.Windows {
 				if (buttonName3 != null)
 					button3.Content = buttonName3;
 				break;
-				#endregion
 			}
 
 			this.Title = title;
@@ -177,36 +178,48 @@ namespace TConvert.Windows {
 		//============ EVENTS ============
 		#region Events
 
-		private void OnWindowLoaded(object sender, RoutedEventArgs e) {
-			clientArea.Width = Math.Max(minWidth, Math.Max(textBlockMessage.ActualWidth + 60, stackPanelButtons.ActualWidth + 10));
-			clientArea.Height += textBlockMessage.ActualHeight - 16;
+		private void OnWindowLoaded(object sender, EventArgs e) {
+			clientArea.Width = Math.Max(minWidth, Math.Max(textBlockMessage.Bounds.Width + 60, stackPanelButtons.Bounds.Width + 40));
+			double extra = textBlockMessage.Bounds.Height - 16;
+			if (extra > 0)
+				clientArea.Height += extra;
 
 			#region Load Message Sounds
-			switch (icon) {
-			case MessageIcon.Info: SystemSounds.Asterisk.Play(); break;
-			case MessageIcon.Question: SystemSounds.Asterisk.Play(); break;
-			case MessageIcon.Warning: SystemSounds.Exclamation.Play(); break;
-			case MessageIcon.Error: SystemSounds.Hand.Play(); break;
-			}
+			PlatformSound.PlayForIcon(icon);
 			#endregion
+
+			button1.Focus();
 		}
 		private void OnButtonClicked(object sender, RoutedEventArgs e) {
 			result = (MessageBoxResult)((Button)sender).Tag;
 			Close();
 		}
 		private void OnPreviewKeyDown(object sender, KeyEventArgs e) {
-			var button = FocusManager.GetFocusedElement(this) as Button;
 			switch (e.Key) {
-			case Key.Right:
-				if (button == null && ButtonCount > 1)
-					GetButtonAt(1).Focus();
-				else if (button != null && IndexOfButton(button) < ButtonCount - 1)
-					button.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-				e.Handled = true;
-				break;
 			case Key.Left:
-				if (button != null && IndexOfButton(button) > 0)
-					button.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+			case Key.Right: {
+					Button button = FocusManager?.GetFocusedElement() as Button;
+					int index = button != null ? IndexOfButton(button) : -1;
+					if (e.Key == Key.Right) {
+						if (index >= 0 && index < ButtonCount - 1)
+							GetButtonAt(index + 1).Focus();
+					}
+					else {
+						if (index > 0)
+							GetButtonAt(index - 1).Focus();
+					}
+					e.Handled = true;
+					break;
+				}
+			case Key.Escape:
+				if (buttons == MessageBoxButton.OKCancel) {
+					result = MessageBoxResult.Cancel;
+					Close();
+				}
+				else if (buttons == MessageBoxButton.YesNo || buttons == MessageBoxButton.YesNoCancel) {
+					result = MessageBoxResult.No;
+					Close();
+				}
 				e.Handled = true;
 				break;
 			}
@@ -217,26 +230,39 @@ namespace TConvert.Windows {
 		#region Showing
 
 		/**<summary>Shows the message box.</summary>*/
-		public static MessageBoxResult Show(Window window, MessageIcon icon, string message) {
-			return Show(window, icon, message, "", MessageBoxButton.OK);
+		public static Task<MessageBoxResult> ShowAsync(Window window, MessageIcon icon, string message) {
+			return ShowAsync(window, icon, message, "", MessageBoxButton.OK);
 		}
 		/**<summary>Shows the message box.</summary>*/
-		public static MessageBoxResult Show(Window window, MessageIcon icon, string message, string title) {
-			return Show(window, icon, message, title, MessageBoxButton.OK);
+		public static Task<MessageBoxResult> ShowAsync(Window window, MessageIcon icon, string message, string title) {
+			return ShowAsync(window, icon, message, title, MessageBoxButton.OK);
 		}
 		/**<summary>Shows the message box.</summary>*/
-		public static MessageBoxResult Show(Window window, MessageIcon icon, string message, MessageBoxButton buttons) {
-			return Show(window, icon, message, "", buttons);
+		public static Task<MessageBoxResult> ShowAsync(Window window, MessageIcon icon, string message, MessageBoxButton buttons) {
+			return ShowAsync(window, icon, message, "", buttons);
 		}
 		/**<summary>Shows the message box.</summary>*/
-		public static MessageBoxResult Show(Window window, MessageIcon icon, string message, string title, MessageBoxButton buttons, string buttonName1 = null, string buttonName2 = null, string buttonName3 = null) {
+		public static async Task<MessageBoxResult> ShowAsync(Window window, MessageIcon icon, string message, string title, MessageBoxButton buttons, string buttonName1 = null, string buttonName2 = null, string buttonName3 = null) {
 			TriggerMessageBox messageBox = new TriggerMessageBox(icon, title, message, buttons, buttonName1, buttonName2, buttonName3);
-			if (window == null || window.Visibility != Visibility.Visible)
-				messageBox.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+			Window owner = (window != null && window.IsVisible) ? window : null;
+			if (owner != null)
+				messageBox.Owner = owner;
 			else
-				messageBox.Owner = window;
-			messageBox.ShowDialog();
+				messageBox.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+			await ShowDialogAsync(messageBox, owner);
 			return messageBox.result;
+		}
+		/**<summary>Shows a window modally even when no owner window is available.</summary>*/
+		internal static async Task ShowDialogAsync(Window dialog, Window owner) {
+			if (owner != null && owner.IsVisible) {
+				await dialog.ShowDialog(owner);
+			}
+			else {
+				TaskCompletionSource<bool> closed = new TaskCompletionSource<bool>();
+				dialog.Closed += (s, e) => closed.TrySetResult(true);
+				dialog.Show();
+				await closed.Task;
+			}
 		}
 
 		#endregion

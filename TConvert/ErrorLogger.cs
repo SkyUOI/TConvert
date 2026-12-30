@@ -13,10 +13,28 @@ namespace TConvert {
 		#region Constants
 
 		/**<summary>The path of the error log.</summary>*/
-		public static readonly string LogPath = Path.Combine(
-			Path.GetDirectoryName(Assembly.GetEntryAssembly().Location),
-			"TConvert-ErrorLog.txt"
-		);
+		public static readonly string LogPath = ResolveLogPath();
+
+		private static string ResolveLogPath() {
+			string baseDir = AppContext.BaseDirectory;
+			try {
+				// Use the application directory when it is writable, otherwise fall back to the user config directory.
+				string testFile = Path.Combine(baseDir, ".tconvert-write-test-" + Environment.ProcessId);
+				File.WriteAllBytes(testFile, Array.Empty<byte>());
+				File.Delete(testFile);
+				return Path.Combine(baseDir, "TConvert-ErrorLog.txt");
+			}
+			catch {
+				string configDir = Environment.GetEnvironmentVariable("TCONVERT_CONFIG_DIR");
+				if (string.IsNullOrEmpty(configDir)) {
+					configDir = Path.Combine(
+						Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+						"TConvert"
+					);
+				}
+				return Path.Combine(configDir, "TConvert-ErrorLog.txt");
+			}
+		}
 
 		#endregion
 		//=========== MEMBERS ============
@@ -38,6 +56,9 @@ namespace TConvert {
 		public static bool Open() {
 			Close();
 			try {
+				string dir = Path.GetDirectoryName(LogPath);
+				if (!string.IsNullOrEmpty(dir))
+					Directory.CreateDirectory(dir);
 				writer = new StreamWriter(LogPath);
 				WriteErrorHeader();
 				return true;

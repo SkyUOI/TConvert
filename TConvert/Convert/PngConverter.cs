@@ -15,15 +15,10 @@
  *	along with this program.  If not, see <http://www.gnu.org/licenses/>.
  ******************************************************************************/
 using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Media.Imaging;
+using SkiaSharp;
 using TConvert.Util;
 
 namespace TConvert.Convert {
@@ -58,16 +53,18 @@ namespace TConvert.Convert {
 				outputFile = Path.ChangeExtension(outputFile, ".xnb");
 			}
 
-			// Throw more helpful exceptions than what Bitmap.ctor() throws.
-			if (!Directory.Exists(Path.GetDirectoryName(inputFile)))
+			// Throw more helpful exceptions than what the decoder throws.
+			if (!Directory.Exists(Path.GetDirectoryName(Path.GetFullPath(inputFile))))
 				throw new DirectoryNotFoundException("Could not find a part of the path '" + inputFile + "'.");
 			else if (!File.Exists(inputFile))
 				throw new FileNotFoundException("Could not find file '" + inputFile + "'.");
 
-			using (Bitmap bmp = new Bitmap(inputFile)) {
-				using (FileStream stream = new FileStream(outputFile, FileMode.OpenOrCreate, FileAccess.Write)) {
+			using (SKBitmap bmp = DecodeToRgba(inputFile)) {
+				// XNA LZX compression relies on the Windows-only xcompress library.
+				// Uncompressed XNB files are valid and fully supported by XNA/FNA/Terraria.
+				bool useCompression = compressed && XCompress.IsAvailable;
+				using (FileStream stream = new FileStream(outputFile, FileMode.Create, FileAccess.Write)) {
 					using (BinaryWriter writer = new BinaryWriter(stream)) {
-						stream.SetLength(0);
 						writer.Write(Encoding.UTF8.GetBytes("XNB"));    // format-identifier
 						writer.Write(Encoding.UTF8.GetBytes("w"));      // target-platform
 						writer.Write((byte)5);                          // xnb-format-version
@@ -75,11 +72,11 @@ namespace TConvert.Convert {
 						if (!reach) {
 							flagBits |= 0x01;
 						}
-						if (compressed) {
+						if (useCompression) {
 							flagBits |= 0x80;
 						}
 						writer.Write(flagBits); // flag-bits; 00=reach, 01=hiprofile, 80=compressed, 00=uncompressed
-						if (compressed) {
+						if (useCompression) {
 							WriteCompressedData(writer, bmp, premultiply);
 						}
 						else {
@@ -93,11 +90,52 @@ namespace TConvert.Convert {
 		}
 
 		#endregion
+		//=========== HELPERS ============
+		#region Helpers
+
+		/**<summary>Decodes an image file into a straight-alpha RGBA bitmap.</summary>*/
+		private static SKBitmap DecodeToRgba(string inputFile) {
+			using (FileStream stream = new FileStream(inputFile, FileMode.Open, FileAccess.Read)) {
+				using (SKCodec codec = SKCodec.Create(stream)) {
+					if (codec == null)
+						throw new PngException("Failed to decode image: " + Path.GetFileName(inputFile) + ".");
+					SKImageInfo info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+					SKBitmap bitmap = new SKBitmap(info);
+					SKCodecResult result = codec.GetPixels(info, bitmap.GetPixels());
+					if (result != SKCodecResult.Success && result != SKCodecResult.IncompleteInput) {
+						bitmap.Dispose();
+						throw new PngException("Failed to decode image: " + Path.GetFileName(inputFile) + " (" + result + ").");
+					}
+					return bitmap;
+				}
+			}
+		}
+		/**<summary>Reads the raw RGBA bytes of a straight-alpha RGBA bitmap.</summary>*/
+		private static byte[] ReadRgbaBytes(SKBitmap bmp) {
+			int width = bmp.Width;
+			int height = bmp.Height;
+			int rowBytes = width * 4;
+			byte[] bytes = new byte[rowBytes * height];
+			if (bmp.RowBytes == rowBytes) {
+				Marshal.Copy(bmp.GetPixels(), bytes, 0, bytes.Length);
+			}
+			else {
+				for (int y = 0; y < height; y++) {
+					Marshal.Copy(
+						bmp.GetPixels() + y * bmp.RowBytes,
+						bytes, y * rowBytes, rowBytes
+					);
+				}
+			}
+			return bytes;
+		}
+
+		#endregion
 		//=========== WRITING ============
 		#region Writing
 
 		/**<summary>Write compressed image data.</summary>*/
-		private static void WriteCompressedData(BinaryWriter writer, Bitmap png, bool premultiply) {
+		private static void WriteCompressedData(BinaryWriter writer, SKBitmap png, bool premultiply) {
 			using (MemoryStream stream = new MemoryStream()) {
 				byte[] uncompressedData;
 				using (BinaryWriter writer2 = new BinaryWriter(stream)) {
@@ -106,12 +144,12 @@ namespace TConvert.Convert {
 				}
 				byte[] compressedData = XCompress.Compress(uncompressedData);
 				writer.Write(6 + 4 + 4 + compressedData.Length); // compressed file size including headers
-				writer.Write(uncompressedData.Length); // uncompressed data size (exluding headers! only the data)
+				writer.Write(uncompressedData.Length); // uncompressed data size (excluding headers! only the data)
 				writer.Write(compressedData);
 			}
 		}
 		/**<summary>Write uncompressed image data.</summary>*/
-		private static void WriteData(Bitmap bmp, BinaryWriter writer, bool premultiply) {
+		private static void WriteData(SKBitmap bmp, BinaryWriter writer, bool premultiply) {
 			writer.Write7BitEncodedInt(1);                 // type-reader-count
 			writer.Write7BitEncodedString(Texture2DType);  // type-reader-name
 			writer.Write((int)0);                          // reader version number
@@ -124,45 +162,27 @@ namespace TConvert.Convert {
 			writer.Write(bmp.Height);
 			writer.Write((int)1);
 			writer.Write(bmp.Width * bmp.Height * 4);
-			if (bmp.PixelFormat != PixelFormat.Format32bppArgb) {
-				Bitmap newBmp = new Bitmap(bmp);
-				bmp = newBmp.Clone(new Rectangle(0, 0, newBmp.Width, newBmp.Height), PixelFormat.Format32bppArgb);
-			}
-			BitmapData bitmapData = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
-			try {
-				int length = bitmapData.Stride * bitmapData.Height;
-				byte[] bytes = new byte[length];
-				Marshal.Copy(bitmapData.Scan0, bytes, 0, length);
+
+			byte[] bytes = ReadRgbaBytes(bmp);
+			if (premultiply) {
 				for (int i = 0; i < bytes.Length; i += 4) {
-					// Always swap red and blue channels premultiply alpha if requested
 					int a = bytes[i + 3];
-					if (!premultiply || a == 255) {
-						// No premultiply necessary
-						byte b = bytes[i];
-						bytes[i] = bytes[i + 2];
-						bytes[i + 2] = b;
-					}
-					else if (a != 0) {
-						byte b = bytes[i];
-						bytes[i] = (byte) (bytes[i + 2] * a / 255);
-						bytes[i + 1] = (byte) (bytes[i + 1] * a / 255);
-						bytes[i + 2] = (byte) (b * a / 255);
+					if (a == 255)
+						continue;
+					if (a != 0) {
+						// Premultiply alpha (input is already R, G, B, A).
+						bytes[i] = (byte)(bytes[i] * a / 255);
+						bytes[i + 1] = (byte)(bytes[i + 1] * a / 255);
+						bytes[i + 2] = (byte)(bytes[i + 2] * a / 255);
 					}
 					else {
-						// alpha is zero, so just zero everything
 						bytes[i] = 0;
 						bytes[i + 1] = 0;
 						bytes[i + 2] = 0;
 					}
 				}
-				writer.Write(bytes);
 			}
-			catch (Exception ex) {
-				throw ex;
-			}
-			finally {
-				bmp.UnlockBits(bitmapData);
-			}
+			writer.Write(bytes);
 		}
 
 		#endregion
