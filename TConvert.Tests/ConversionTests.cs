@@ -179,6 +179,66 @@ namespace TConvert.Tests {
 		}
 
 		[Fact]
+		public void XactExtract_NamesAllTerraria1458Tracks() {
+			const int entryCount = 104;
+			byte[] pcm = new byte[4];
+			for (int i = 0; i < pcm.Length; i++)
+				pcm[i] = (byte)(i + 1);
+
+			const int headerSize = 52;
+			const int bankHeaderSize = 4 + 4 + 64 + 4 + 4 + 4;
+			const int metadataSize = 24;
+			int bankHeaderOffset = headerSize;
+			int metadataOffset = bankHeaderOffset + bankHeaderSize;
+			int dataOffset = metadataOffset + metadataSize * entryCount;
+
+			using (MemoryStream ms = new MemoryStream()) {
+				using (BinaryWriter writer = new BinaryWriter(ms)) {
+					writer.Write(System.Text.Encoding.ASCII.GetBytes("WBND"));
+					writer.Write(46);
+					writer.Write(0);
+					int[] offsets = { bankHeaderOffset, metadataOffset, 0, 0, dataOffset };
+					int[] lengths = { bankHeaderSize, metadataSize * entryCount, 0, 0, pcm.Length * entryCount };
+					for (int i = 0; i < 5; i++) {
+						writer.Write(offsets[i]);
+						writer.Write(lengths[i]);
+					}
+					// Bank header
+					writer.Write(0); // flags
+					writer.Write(entryCount);
+					writer.Write(new byte[64]); // bank name
+					writer.Write(metadataSize); // entry metadata element size
+					writer.Write(1); // entry name element size
+					writer.Write(4); // alignment
+					// Entry metadata
+					int format = (0) | (2 << 2) | (44100 << 5) | (0 << 23); // PCM, 2 channels, 44100 Hz
+					for (int i = 0; i < entryCount; i++) {
+						writer.Write(0); // flags and duration
+						writer.Write(format);
+						writer.Write(pcm.Length * i); // play region offset (relative)
+						writer.Write(pcm.Length); // play region length
+						writer.Write(0); // loop region offset
+						writer.Write(0); // loop region length
+					}
+					// Data
+					for (int i = 0; i < entryCount; i++)
+						writer.Write(pcm);
+				}
+				string xwb = Path.Combine(tempDir, "tracks.xwb");
+				File.WriteAllBytes(xwb, ms.ToArray());
+				string outDir = Path.Combine(tempDir, "tracks_out");
+				Directory.CreateDirectory(outDir);
+				Assert.True(XactExtractor.Extract(xwb, outDir));
+				Assert.Equal(entryCount, Directory.GetFiles(outDir, "*.wav").Length);
+				Assert.True(File.Exists(Path.Combine(outDir, "01 Overworld Night.wav")));
+				Assert.True(File.Exists(Path.Combine(outDir, "42 Space Day.wav")));
+				Assert.True(File.Exists(Path.Combine(outDir, "53 Graveyard.wav")));
+				Assert.True(File.Exists(Path.Combine(outDir, "89 Journey's End.wav")));
+				Assert.True(File.Exists(Path.Combine(outDir, "104 Skeletron.wav")));
+			}
+		}
+
+		[Fact]
 		public void CommandLine_ExtractAndConvert() {
 			byte[] pixels = { 12, 34, 56, 255, 78, 90, 123, 255, 200, 150, 100, 255, 1, 2, 3, 255 };
 			string pngIn = Path.Combine(tempDir, "cli.png");
