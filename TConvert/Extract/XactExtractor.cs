@@ -55,7 +55,7 @@ namespace TConvert.Extract {
 		
 		private const string WaveBankList = "TrackList.txt";
 
-		/** Mapping of music wave bank indexes to their names (Terraria 1.4.5.8) */
+		/** Mapping of music wave bank indexes to their names (Terraria 1.4.6.2) */
 		private static string[] TrackNames = {
 			"01 Overworld Night",
 			"02 Eerie",

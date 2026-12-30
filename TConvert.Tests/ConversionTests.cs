@@ -179,7 +179,7 @@ namespace TConvert.Tests {
 		}
 
 		[Fact]
-		public void XactExtract_NamesAllTerraria1458Tracks() {
+		public void XactExtract_NamesAllTerraria1462Tracks() {
 			const int entryCount = 104;
 			byte[] pcm = new byte[4];
 			for (int i = 0; i < pcm.Length; i++)
