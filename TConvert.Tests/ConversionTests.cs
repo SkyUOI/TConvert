@@ -179,6 +179,34 @@ namespace TConvert.Tests {
 		}
 
 		[Fact]
+		public void XactExtract_AdpcmNegativeNibblesStaySigned() {
+			// XACT ADPCM block alignment = (align + 22) * channels = 140 bytes for
+			// stereo align 48. Preamble = 14 bytes, then 126 nibble-pair bytes.
+			byte[] block = new byte[140];
+			block[0] = 0; // left predictor
+			block[1] = 0; // right predictor
+			// left/right delta = 16, sample_1 = 0, sample_2 = 0
+			BitConverter.GetBytes((short)16).CopyTo(block, 2);
+			BitConverter.GetBytes((short)16).CopyTo(block, 4);
+			// First nibble pair: high = -1 (left), low = 0 (right).
+			block[14] = 0xF0;
+			// Second nibble pair: high = 0 (left), low = -1 (right).
+			block[15] = 0x0F;
+
+			byte[] pcm = ADPCMConverter.ConvertToPCM(block, 2, 48);
+			short[] samples = new short[pcm.Length / 2];
+			Buffer.BlockCopy(pcm, 0, samples, 0, pcm.Length);
+			// Stereo output: preamble samples L,R,L,R then decoded L,R,L,R...
+			// 126 nibble-pair bytes per XACT block -> 256 total samples.
+			Assert.Equal(256, samples.Length);
+			Assert.Equal(0, samples[0]);
+			Assert.Equal(-16, samples[4]);
+			Assert.Equal(0, samples[5]);
+			Assert.Equal(-16, samples[6]);
+			Assert.Equal(-16, samples[7]);
+		}
+
+		[Fact]
 		public void XactExtract_NamesAllTerraria1462Tracks() {
 			const int entryCount = 104;
 			byte[] pcm = new byte[4];

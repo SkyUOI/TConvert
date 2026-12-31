@@ -64,7 +64,10 @@ namespace TConvert.Extract {
 				) {
 			// Get a signed number out of the nibble. We need to retain the
 			// original nibble value for when we access AdaptionTable[].
-			byte signedNibble = (byte) nibble;// sbyte
+			// Use a signed int: a C# byte would promote negative nibbles
+			// (0xF => 255) into large positive deltas, saturating the output
+			// to +32767 and turning decoded music into clipped static.
+			int signedNibble = nibble;
 			if ((signedNibble & 0x8) == 0x8) {
 				signedNibble -= 0x10;
 			}
